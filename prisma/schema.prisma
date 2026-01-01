@@ -1,0 +1,75 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  tenantId  String   
+  name      String
+  subject   String
+  template  String   
+  props     Json     /
+  blocks    Json?    
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([template])
+  @@map("templates")
+}
+
+model Thread {
+  id          String   @id @default(cuid())
+  tenantId    String
+  userId      String?
+  title       String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  checkpoints Checkpoint[]
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("threads")
+}
+
+model Checkpoint {
+  id            String   @id @default(cuid())
+  threadId      String
+  parentId      String?
+  checkpoint    Json
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  thread        Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  parent        Checkpoint? @relation("CheckpointParent", fields: [parentId], references: [id])
+  children      Checkpoint[] @relation("CheckpointParent")
+
+  @@index([threadId])
+  @@index([parentId])
+  @@map("checkpoints")
+}
+
+model OutboxEvent {
+  id          String    @id @default(cuid())
+  eventType   String
+  payload     Json
+  status      String    @default("pending")
+  retryCount  Int       @default(0)
+  nextRetryAt DateTime?
+  processedAt DateTime?
+  lastErrorAt DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, nextRetryAt])
+  @@index([createdAt])
+  @@map("outbox_events")
+}

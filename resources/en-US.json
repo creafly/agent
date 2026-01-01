@@ -1,0 +1,31 @@
+{
+  "errors": {
+    "missingTask": "Missing or invalid 'task' field",
+    "missingTenantId": "Missing or invalid 'tenantId' field",
+    "invalidLocale": "Invalid locale. Supported: en-US, ru-RU",
+    "userNotFound": "User not found",
+    "unknownError": "Unknown error",
+    "rateLimitExceeded": "Rate limit exceeded. Please try again later.",
+    "agentNoResponse": "Agent did not return structured response",
+    "agentFailedRetries": "Agent failed after all retries",
+    "tokenLimitExceeded": "Token limit exceeded. Please upgrade your subscription to continue generating content.",
+    "noActiveSubscription": "No active subscription. Please subscribe to a plan to generate content.",
+    "missingAuthorization": "Authorization header is required",
+    "unauthorized": "Unauthorized. Please login again.",
+    "tenantNotFound": "Tenant not found or inactive.",
+    "accessDenied": "Access denied. You are not a member of this tenant."
+  },
+  "agent": {
+    "preferredLanguage": "English",
+    "languageInstruction": "You MUST respond in English. All email content, subject lines, and text should be written in English."
+  },
+  "templates": {
+    "types": {
+      "media_digest": "Flexible block-based email template for rich content",
+      "welcome": "Welcome email for new users",
+      "newsletter": "Newsletter email template with articles",
+      "order_confirmation": "Order confirmation email with items and totals",
+      "password_reset": "Password reset email with secure link"
+    }
+  }
+}
