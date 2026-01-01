@@ -1,0 +1,19 @@
+* @creafly/ai-team
+
+*.ts @creafly/ai-team
+*.js @creafly/ai-team
+
+/src/chains/ @creafly/ai-team
+/src/agents/ @creafly/ai-team
+/src/tools/ @creafly/ai-team
+
+/prisma/ @creafly/backend-team @creafly/ai-team
+
+*.yml @creafly/devops-team
+*.yaml @creafly/devops-team
+Dockerfile @creafly/devops-team
+
+.github/ @creafly/devops-team
+
+package.json @creafly/ai-team
+pnpm-lock.yaml @creafly/ai-team

@@ -1,0 +1,166 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Template {
+  id        String   @id @default(cuid())
+  tenantId  String   
+  name      String
+  subject   String
+  template  String   
+  props     Json     
+  blocks    Json?    
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([template])
+  @@map("templates")
+}
+
+model Thread {
+  id          String   @id @default(cuid())
+  tenantId    String
+  userId      String?
+  title       String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  checkpoints Checkpoint[]
+
+  @@index([tenantId])
+  @@index([userId])
+  @@map("threads")
+}
+
+model Checkpoint {
+  id            String   @id @default(cuid())
+  threadId      String
+  parentId      String?
+  checkpoint    Json
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  thread        Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  parent        Checkpoint? @relation("CheckpointParent", fields: [parentId], references: [id])
+  children      Checkpoint[] @relation("CheckpointParent")
+
+  @@index([threadId])
+  @@index([parentId])
+  @@map("checkpoints")
+}
+
+model OutboxEvent {
+  id          String    @id @default(cuid())
+  eventType   String
+  payload     Json
+  status      String    @default("pending")
+  retryCount  Int       @default(0)
+  nextRetryAt DateTime?
+  processedAt DateTime?
+  lastErrorAt DateTime?
+  lastError   String?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, nextRetryAt])
+  @@index([createdAt])
+  @@map("outbox_events")
+}
+
+model Conversation {
+  id        String    @id @default(cuid())
+  tenantId  String
+  userId    String
+  title     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  messages  ConversationMessage[]
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([tenantId, userId])
+  @@map("conversations")
+}
+
+model ConversationMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  role           String   // "user" | "assistant"
+  content        String
+  type           String?  // "email" | "conversation" | "subscription_error"
+  html           String?
+  template       String?
+  subject        String?
+  summary        String?
+  props          Json?
+  blocks         Json?
+  tokenUsage     Json?
+  createdAt      DateTime @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  generationJob  GenerationJob? @relation(fields: [generationJobId], references: [id])
+  generationJobId String?
+
+  @@index([conversationId])
+  @@index([createdAt])
+  @@index([generationJobId])
+  @@map("conversation_messages")
+}
+
+model GenerationJob {
+  id              String    @id @default(cuid())
+  tenantId        String
+  userId          String
+  conversationId  String?
+  
+  type            String    // "generate" | "refine" | "preview"
+  status          String    @default("pending") // "pending" | "processing" | "streaming" | "completed" | "failed" | "cancelled"
+  
+  input           Json      // Full request payload
+  
+  progress        Int       @default(0) // 0-100
+  progressMessage String?   // Human-readable progress status
+  
+  partialResult   Json?     // Intermediate chunks for recovery
+  streamPosition  Int       @default(0) // Last streamed position
+  
+  result          Json?     // Final generation result
+  html            String?   // Rendered HTML
+  
+  tokenUsage      Json?
+  
+  error           String?   // Error message if failed
+  errorCode       String?   // Error code for client handling
+  retryCount      Int       @default(0)
+  maxRetries      Int       @default(3)
+  nextRetryAt     DateTime?
+  
+  startedAt       DateTime? // When processing started
+  completedAt     DateTime? // When completed/failed
+  expiresAt       DateTime? // When job result expires (cleanup)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  workerId        String?   // ID of worker processing this job
+  lockedAt        DateTime? // When job was locked by worker
+  lockExpiresAt   DateTime? // Lock expiration for dead worker recovery
+  
+  messages        ConversationMessage[]
+  
+  @@index([tenantId])
+  @@index([userId])
+  @@index([conversationId])
+  @@index([status, nextRetryAt])
+  @@index([status, createdAt])
+  @@index([workerId, lockedAt])
+  @@index([expiresAt])
+  @@map("generation_jobs")
+}
