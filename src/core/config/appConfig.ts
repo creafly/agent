@@ -36,6 +36,9 @@ class AppConfig extends BaseConfig {
 	public readonly SERVICE_VERSION: string;
 	public readonly ENVIRONMENT: string;
 
+	public readonly LOKI_ENABLED: boolean;
+	public readonly LOKI_URL: string;
+
 	private initialized: boolean = false;
 
 	constructor() {
@@ -85,6 +88,9 @@ class AppConfig extends BaseConfig {
 		this.OTLP_ENDPOINT = this.getString("OTLP_ENDPOINT", "localhost:4317");
 		this.SERVICE_VERSION = this.getString("SERVICE_VERSION", "1.0.0");
 		this.ENVIRONMENT = this.getString("ENVIRONMENT", "development");
+
+		this.LOKI_ENABLED = this.getBoolean("LOKI_ENABLED", false);
+		this.LOKI_URL = this.getString("LOKI_URL", "http://localhost:3100");
 	}
 
 	public async initialize(): Promise<void> {

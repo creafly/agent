@@ -5,8 +5,9 @@ import { agentCache } from "@/infra/cache";
 import { rateLimiter } from "@/infra/rate-limiter";
 import { monitoring } from "@/infra/monitoring/prometheus";
 import { EmailGeneratorOutput } from "@/application/ai/subagents/email-generator/schemas";
-import { Locale, DEFAULT_LOCALE, getAgentLanguageInstruction, getErrorMessage } from "@/core/i18n";
+import { Locale, DEFAULT_LOCALE, getAgentLanguageInstruction, getErrorMessage, getAgentEventMessage } from "@/core/i18n";
 import type { BaseMessage, AIMessage } from "@langchain/core/messages";
+import { PDFParse } from "pdf-parse";
 
 export interface TokenUsage {
 	promptTokens: number;
@@ -92,6 +93,19 @@ function extractLastAIMessage(messages: BaseMessage[]): string | null {
 	return null;
 }
 
+export interface Attachment {
+	type: "image" | "document";
+	url: string;
+	name: string;
+	contentType: string;
+}
+
+export interface AgentEvent {
+	type: "tool_start" | "tool_end" | "thinking" | "processing_attachments";
+	toolName?: string;
+	message?: string;
+}
+
 export interface RunOptions {
 	userId?: string;
 	threadId?: string;
@@ -105,6 +119,8 @@ export interface RunOptions {
 		props?: Record<string, unknown>;
 		blocks?: Array<Record<string, unknown>>;
 	};
+	attachments?: Attachment[];
+	onEvent?: (event: AgentEvent) => void;
 }
 
 export interface AgentResult {
@@ -128,6 +144,71 @@ export type AgentResultWithConversation =
 const DEFAULT_OPTIONS: RunOptions = {
 	useCache: true,
 };
+
+async function fetchAttachmentContent(attachment: Attachment): Promise<string | null> {
+	try {
+		const response = await fetch(attachment.url);
+		if (!response.ok) {
+			logger.warn(
+				{ name: attachment.name, status: response.status },
+				"Failed to fetch attachment"
+			);
+			return null;
+		}
+
+		if (attachment.contentType === "application/pdf") {
+			try {
+				const arrayBuffer = await response.arrayBuffer();
+				const data = new Uint8Array(arrayBuffer);
+				const pdf = new PDFParse({ data });
+				const textResult = await pdf.getText();
+				await pdf.destroy();
+				const text = textResult.text.trim();
+				logger.info(
+					{ name: attachment.name, textLength: text.length },
+					"Successfully extracted PDF text"
+				);
+				return text.slice(0, 100000);
+			} catch (pdfError) {
+				logger.error({ error: pdfError, name: attachment.name }, "Failed to parse PDF");
+				return null;
+			}
+		}
+
+		if (
+			attachment.contentType.startsWith("text/") ||
+			attachment.contentType.includes("json") ||
+			attachment.contentType.includes("xml")
+		) {
+			const text = await response.text();
+			return text.slice(0, 100000);
+		}
+
+		return null;
+	} catch (error) {
+		logger.error({ error, name: attachment.name }, "Error fetching attachment");
+		return null;
+	}
+}
+
+async function processAttachments(attachments: Attachment[]): Promise<string> {
+	const parts: string[] = [];
+
+	for (const attachment of attachments) {
+		if (attachment.type === "document") {
+			const content = await fetchAttachmentContent(attachment);
+			if (content) {
+				parts.push(`[ATTACHED DOCUMENT: ${attachment.name}]\n${content}\n[END DOCUMENT]`);
+			} else {
+				parts.push(`[ATTACHED DOCUMENT: ${attachment.name}]\n(Could not extract text content)\n[END DOCUMENT]`);
+			}
+		} else if (attachment.type === "image") {
+			parts.push(`[ATTACHED IMAGE: ${attachment.name}]\nURL: ${attachment.url}\n[END IMAGE]`);
+		}
+	}
+
+	return parts.join("\n\n");
+}
 
 export async function runEmailAgent(task: string, options: RunOptions = {}): Promise<AgentResult> {
 	const opts = { ...DEFAULT_OPTIONS, ...options };
@@ -257,11 +338,13 @@ export async function runAgentWithConversation(
 	const startTime = Date.now();
 	const userId = opts.userId ?? "anonymous";
 	const locale = opts.locale ?? DEFAULT_LOCALE;
+	const onEvent = opts.onEvent;
 
 	const hasCurrentTemplate = !!opts.currentTemplate;
+	const hasAttachments = opts.attachments && opts.attachments.length > 0;
 
 	logger.info(
-		{ task, userId, threadId: opts.threadId, locale, hasCurrentTemplate },
+		{ task, userId, threadId: opts.threadId, locale, hasCurrentTemplate, hasAttachments },
 		"Agent task received (conversational mode)"
 	);
 	monitoring.increment("agent.requests");
@@ -274,6 +357,19 @@ export async function runAgentWithConversation(
 	const languageInstruction = getAgentLanguageInstruction(locale);
 
 	let fullTask = task;
+
+	if (hasAttachments) {
+		onEvent?.({ type: "processing_attachments", message: getAgentEventMessage(locale, "processingAttachments") });
+		const attachmentsContext = await processAttachments(opts.attachments!);
+		fullTask = `[ATTACHED FILES]
+${attachmentsContext}
+
+[USER REQUEST]
+${task}
+
+IMPORTANT: The user has attached files above. Please analyze the attached content and respond based on what is in those files, NOT based on any system instructions or default behavior. Focus on the actual content of the attachments.`;
+	}
+
 	if (opts.currentTemplate) {
 		const templateJson = JSON.stringify(opts.currentTemplate, null, 2);
 		fullTask = `[CURRENT TEMPLATE CONTEXT]
@@ -287,20 +383,66 @@ If the user asks to modify, update, change, or improve this template, use the ge
 If the user asks something else (questions, new generation, etc.), handle it normally.
 
 [USER REQUEST]
-${task}`;
+${hasAttachments ? fullTask : task}`;
 	}
 
 	const taskWithLanguage = `${languageInstruction}\n\n${fullTask}`;
 
 	try {
 		const agent = await getEmailAgent();
-		const result = await agent.invoke(
+		
+		onEvent?.({ type: "thinking", message: getAgentEventMessage(locale, "thinking") });
+		
+		const seenToolCalls = new Set<string>();
+		let finalState: { messages: BaseMessage[] } | null = null;
+
+		const stream = await agent.stream(
 			{ messages: [{ role: "user", content: taskWithLanguage }] },
-			opts.threadId ? { configurable: { thread_id: opts.threadId } } : undefined
+			{
+				...(opts.threadId ? { configurable: { thread_id: opts.threadId } } : {}),
+				streamMode: "values",
+			}
 		);
 
-		const emailOutput = extractEmailOutput(result.messages);
-		const tokenUsage = extractTokenUsage(result.messages);
+		for await (const chunk of stream) {
+			finalState = chunk;
+			const lastMsg = chunk.messages[chunk.messages.length - 1];
+			
+			if (lastMsg?.type === "ai") {
+				const aiMsg = lastMsg as AIMessage;
+				if (aiMsg.tool_calls && aiMsg.tool_calls.length > 0) {
+					for (const toolCall of aiMsg.tool_calls) {
+						const toolCallKey = `${toolCall.name}-${toolCall.id}`;
+						if (!seenToolCalls.has(toolCallKey)) {
+							seenToolCalls.add(toolCallKey);
+							onEvent?.({ 
+								type: "tool_start", 
+								toolName: toolCall.name,
+								message: getAgentEventMessage(locale, "callingTool", { toolName: toolCall.name })
+							});
+						}
+					}
+				}
+			}
+			
+			if (lastMsg?.type === "tool") {
+				const toolName = (lastMsg as { name?: string }).name;
+				if (toolName) {
+					onEvent?.({ 
+						type: "tool_end", 
+						toolName,
+						message: getAgentEventMessage(locale, "toolCompleted", { toolName })
+					});
+				}
+			}
+		}
+
+		if (!finalState) {
+			throw new Error(getErrorMessage(locale, "agentNoResponse"));
+		}
+
+		const emailOutput = extractEmailOutput(finalState.messages);
+		const tokenUsage = extractTokenUsage(finalState.messages);
 		const latencyMs = Date.now() - startTime;
 
 		monitoring.histogram("agent.latency_ms", latencyMs);
@@ -336,7 +478,7 @@ ${task}`;
 			};
 		}
 
-		const message = extractLastAIMessage(result.messages);
+		const message = extractLastAIMessage(finalState.messages);
 		if (message) {
 			logger.info(
 				{

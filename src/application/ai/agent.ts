@@ -1,4 +1,3 @@
-import { ChatOpenAI } from "@langchain/openai";
 import { DynamicStructuredTool } from "@langchain/core/tools";
 import {
 	createAgent,
@@ -9,28 +8,14 @@ import {
 import { agentConfig } from "@/core/config/agentConfig";
 import { SUPERVISOR_PROMPT } from "@/application/ai/prompts/supervisor";
 import { generateEmailTool } from "@/application/ai/subagents/email-generator/emailGeneratorSubagent";
+import { generateImageTool } from "@/application/ai/subagents/image-generator/imageGeneratorSubagent";
+import { generateVideoTool } from "@/application/ai/subagents/video-generator/videoGeneratorSubagent";
 import { contentFilterMiddleware } from "@/application/ai/middleware/content-filter";
 import { promptInjectionMiddleware } from "@/application/ai/middleware/prompt-injection";
 import { moderationMiddleware } from "@/application/ai/middleware/moderation";
 import { getMCPToolsFromEnv } from "@/infra/mcp/lazy-loader";
 import { logger } from "@/core/logger";
-
-let cachedModel: ChatOpenAI | null = null;
-
-function getModel(): ChatOpenAI {
-	if (!cachedModel) {
-		cachedModel = new ChatOpenAI({
-			apiKey: agentConfig.LLM_API_KEY,
-			temperature: agentConfig.LLM_TEMPERATURE,
-			model: agentConfig.LLM_MODEL_NAME,
-			configuration: {
-				apiKey: agentConfig.LLM_API_KEY,
-				baseURL: agentConfig.LLM_BASE_URL,
-			},
-		});
-	}
-	return cachedModel;
-}
+import { createChatModel } from "@/application/ai/llmFactory";
 
 let cachedAgent: ReturnType<typeof createAgent> | null = null;
 let mcpToolsLoaded = false;
@@ -38,10 +23,18 @@ let mcpToolsLoaded = false;
 async function createEmailAgent(
 	additionalTools: DynamicStructuredTool[] = [],
 ): Promise<ReturnType<typeof createAgent>> {
-	const allTools = [generateEmailTool, ...additionalTools];
+	const allTools = [generateEmailTool, generateImageTool, generateVideoTool, ...additionalTools];
+	const model = await createChatModel();
+	const summarizationModel = await createChatModel({
+		modelName: agentConfig.LLM_SUMMARIZATION_MODEL_NAME,
+		temperature: agentConfig.LLM_SUMMARIZATION_TEMPERATURE,
+		modelProvider: agentConfig.LLM_SUMMARIZATION_MODEL_PROVIDER ?? agentConfig.LLM_MODEL_PROVIDER,
+		baseUrl: agentConfig.LLM_SUMMARIZATION_BASE_URL ?? agentConfig.LLM_BASE_URL,
+		apiKey: agentConfig.LLM_SUMMARIZATION_API_KEY ?? agentConfig.LLM_API_KEY,
+	});
 
 	return createAgent({
-		model: getModel(),
+		model,
 		tools: allTools,
 		systemPrompt: SUPERVISOR_PROMPT,
 		middleware: [
@@ -60,7 +53,7 @@ async function createEmailAgent(
 				applyToInput: true,
 			}),
 			summarizationMiddleware({
-				model: agentConfig.LLM_SUMMARIZATION_MODEL_NAME,
+				model: summarizationModel,
 				trigger: { tokens: agentConfig.LLM_SUMMARIZATION_TRIGGER_TOKENS },
 				keep: { messages: agentConfig.LLM_SUMMARIZATION_KEEP_MESSAGES },
 			}),

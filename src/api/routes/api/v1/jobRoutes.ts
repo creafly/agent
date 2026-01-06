@@ -14,6 +14,8 @@ import { buildTaskWithBranding } from "@/api/helper";
 import { brandingClient } from "@/infra/branding";
 import { createAuthHook } from "@/api/middleware";
 import { appConfig } from "@/core/config/appConfig";
+import { errorResponseSchema } from "@/api/schemas";
+import { mapJobToResponse, mapJobsToResponse } from "./mappers";
 
 const createJobBodySchema = {
 	type: "object",
@@ -25,6 +27,37 @@ const createJobBodySchema = {
 		language: { type: "string" },
 		locale: { type: "string" },
 		templateType: { type: "string" },
+		contentType: { type: "string", enum: ["template", "image", "video"] },
+		imageSettings: {
+			type: "object",
+			properties: {
+				aspectRatio: { type: "string" },
+				style: { type: "string" },
+				negativePrompt: { type: "string" },
+			},
+		},
+		videoSettings: {
+			type: "object",
+			properties: {
+				aspectRatio: { type: "string" },
+				style: { type: "string" },
+				duration: { type: "string" },
+			},
+		},
+		attachments: {
+			type: "array",
+			maxItems: 5,
+			items: {
+				type: "object",
+				required: ["type", "url", "name", "contentType"],
+				properties: {
+					type: { type: "string", enum: ["image", "document"] },
+					url: { type: "string" },
+					name: { type: "string" },
+					contentType: { type: "string" },
+				},
+			},
+		},
 	},
 } as const;
 
@@ -39,6 +72,20 @@ const refineJobBodySchema = {
 		existingProps: { type: "object" },
 		existingBlocks: { type: "array" },
 		locale: { type: "string" },
+		attachments: {
+			type: "array",
+			maxItems: 5,
+			items: {
+				type: "object",
+				required: ["type", "url", "name", "contentType"],
+				properties: {
+					type: { type: "string", enum: ["image", "document"] },
+					url: { type: "string" },
+					name: { type: "string" },
+					contentType: { type: "string" },
+				},
+			},
+		},
 	},
 } as const;
 
@@ -71,12 +118,24 @@ const jobListResponseSchema = {
 	},
 } as const;
 
-const errorResponseSchema = {
-	type: "object",
-	properties: {
-		error: { type: "string" },
-	},
-} as const;
+interface ImageSettings {
+	aspectRatio?: string;
+	style?: string;
+	negativePrompt?: string;
+}
+
+interface VideoSettings {
+	aspectRatio?: string;
+	style?: string;
+	duration?: string;
+}
+
+interface Attachment {
+	type: "image" | "document";
+	url: string;
+	name: string;
+	contentType: string;
+}
 
 interface CreateGenerateJobBody {
 	task: string;
@@ -85,6 +144,10 @@ interface CreateGenerateJobBody {
 	language?: string;
 	locale?: string;
 	templateType?: string;
+	contentType?: "template" | "image" | "video";
+	imageSettings?: ImageSettings;
+	videoSettings?: VideoSettings;
+	attachments?: Attachment[];
 }
 
 interface CreateRefineJobBody {
@@ -95,6 +158,7 @@ interface CreateRefineJobBody {
 	existingProps: Record<string, unknown>;
 	existingBlocks?: Record<string, unknown>[];
 	locale?: string;
+	attachments?: Attachment[];
 }
 
 interface JobIdParams {
@@ -146,23 +210,7 @@ export async function jobRoutes(app: FastifyInstance) {
 				status ? [status as "pending" | "processing" | "streaming"] : undefined,
 			);
 
-			return {
-				jobs: jobs.map((job) => ({
-					id: job.id,
-					status: job.status,
-					type: job.type,
-					conversationId: job.conversationId,
-					progress: job.progress,
-					progressMessage: job.progressMessage,
-					result: job.result,
-					html: job.html,
-					error: job.error,
-					errorCode: job.errorCode,
-					createdAt: job.createdAt.toISOString(),
-					startedAt: job.startedAt?.toISOString() || null,
-					completedAt: job.completedAt?.toISOString() || null,
-				})),
-			};
+			return { jobs: mapJobsToResponse(jobs) };
 		},
 	);
 
@@ -202,6 +250,7 @@ export async function jobRoutes(app: FastifyInstance) {
 
 			try {
 				let taskWithBranding = body.task;
+				let brandingContextStr: string | undefined;
 				if (authToken) {
 					try {
 						const brandingContext = await brandingClient.getBrandingContext(
@@ -215,6 +264,7 @@ export async function jobRoutes(app: FastifyInstance) {
 								logoUrl: brandingContext.logoUrl,
 								brandingContext,
 							});
+							brandingContextStr = JSON.stringify(brandingContext);
 						}
 					} catch (error) {
 						logger.warn({ error }, "Failed to fetch branding context");
@@ -226,6 +276,11 @@ export async function jobRoutes(app: FastifyInstance) {
 					language: body.language,
 					conversationId: body.conversationId,
 					templateType: body.templateType,
+					contentType: body.contentType,
+					tenantBranding: brandingContextStr,
+					imageSettings: body.imageSettings,
+					videoSettings: body.videoSettings,
+					attachments: body.attachments,
 				};
 
 				const jobRequest: CreateJobRequest = {
@@ -239,21 +294,7 @@ export async function jobRoutes(app: FastifyInstance) {
 				const job = await generationJobService.createJob(jobRequest);
 
 				reply.status(201);
-				return {
-					id: job.id,
-					status: job.status,
-					type: job.type,
-					conversationId: job.conversationId,
-					progress: job.progress,
-					progressMessage: job.progressMessage,
-					result: job.result,
-					html: job.html,
-					error: job.error,
-					errorCode: job.errorCode,
-					createdAt: job.createdAt.toISOString(),
-					startedAt: job.startedAt?.toISOString() || null,
-					completedAt: job.completedAt?.toISOString() || null,
-				};
+				return mapJobToResponse(job);
 			} catch (error) {
 				logger.error({ error }, "Failed to create generation job");
 				reply.status(500);
@@ -302,6 +343,7 @@ export async function jobRoutes(app: FastifyInstance) {
 					existingProps: body.existingProps,
 					existingBlocks: body.existingBlocks,
 					conversationId: body.conversationId,
+					attachments: body.attachments,
 				};
 
 				const jobRequest: CreateJobRequest = {
@@ -315,21 +357,7 @@ export async function jobRoutes(app: FastifyInstance) {
 				const job = await generationJobService.createJob(jobRequest);
 
 				reply.status(201);
-				return {
-					id: job.id,
-					status: job.status,
-					type: job.type,
-					conversationId: job.conversationId,
-					progress: job.progress,
-					progressMessage: job.progressMessage,
-					result: job.result,
-					html: job.html,
-					error: job.error,
-					errorCode: job.errorCode,
-					createdAt: job.createdAt.toISOString(),
-					startedAt: job.startedAt?.toISOString() || null,
-					completedAt: job.completedAt?.toISOString() || null,
-				};
+				return mapJobToResponse(job);
 			} catch (error) {
 				logger.error({ error }, "Failed to create refinement job");
 				reply.status(500);
@@ -380,21 +408,7 @@ export async function jobRoutes(app: FastifyInstance) {
 				return { error: "Job not found" };
 			}
 
-			return {
-				id: job.id,
-				status: job.status,
-				type: job.type,
-				conversationId: job.conversationId,
-				progress: job.progress,
-				progressMessage: job.progressMessage,
-				result: job.result,
-				html: job.html,
-				error: job.error,
-				errorCode: job.errorCode,
-				createdAt: job.createdAt.toISOString(),
-				startedAt: job.startedAt?.toISOString() || null,
-				completedAt: job.completedAt?.toISOString() || null,
-			};
+			return mapJobToResponse(job);
 		},
 	);
 
@@ -440,21 +454,7 @@ export async function jobRoutes(app: FastifyInstance) {
 				return { error: "Job not found" };
 			}
 
-			return {
-				id: job.id,
-				status: job.status,
-				type: job.type,
-				conversationId: job.conversationId,
-				progress: job.progress,
-				progressMessage: job.progressMessage,
-				result: job.result,
-				html: job.html,
-				error: job.error,
-				errorCode: job.errorCode,
-				createdAt: job.createdAt.toISOString(),
-				startedAt: job.startedAt?.toISOString() || null,
-				completedAt: job.completedAt?.toISOString() || null,
-			};
+			return mapJobToResponse(job);
 		},
 	);
 

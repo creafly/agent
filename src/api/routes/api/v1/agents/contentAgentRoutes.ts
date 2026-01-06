@@ -12,12 +12,6 @@ import {
 } from "@/application/renderer/renderEmail";
 import { logger } from "@/core/logger";
 import {
-	tenantService,
-	type TenantBranding,
-	type ExtendedBranding,
-} from "@/application/services/tenantService";
-import { brandingClient } from "@/infra/branding";
-import {
 	taskBodySchema,
 	refineBodySchema,
 	emailGenerateResponseSchema,
@@ -28,43 +22,9 @@ import {
 	RefineRequestBody,
 } from "@/api/schemas";
 import { buildTaskWithBranding } from "@/api/helper";
-import { parseLocale, getErrorMessage } from "@/core/i18n";
-import { sanitizeError } from "@/core/utils";
-import {
-	checkTokensBeforeGeneration,
-	logTokenUsageAfterGeneration,
-} from "@/infra/subscriptions/tokenGuard";
-
-async function getBrandingForTenant(
-	authToken: string | null,
-	tenantId: string,
-	bodyBranding?: Partial<TenantBranding>
-): Promise<ExtendedBranding | TenantBranding | undefined> {
-	if (bodyBranding && Object.keys(bodyBranding).length > 0) {
-		return { tenantId, ...bodyBranding };
-	}
-
-	if (authToken) {
-		try {
-			const brandingContext = await brandingClient.getBrandingContext(authToken, tenantId);
-			if (brandingContext) {
-				return {
-					tenantId,
-					brandName: brandingContext.brandName,
-					logoUrl: brandingContext.logoUrl,
-					brandingContext,
-				};
-			}
-		} catch (error) {
-			logger.warn(
-				{ error, tenantId },
-				"Failed to fetch branding from service, continuing without it"
-			);
-		}
-	}
-
-	return undefined;
-}
+import { getErrorMessage, parseLocale } from "@/core/i18n";
+import { logTokenUsageAfterGeneration } from "@/infra/subscriptions/tokenGuard";
+import { withAgentHandler } from "../handlers";
 
 export async function contentAgentRoutes(app: FastifyInstance) {
 	app.post(
@@ -83,97 +43,52 @@ export async function contentAgentRoutes(app: FastifyInstance) {
 			},
 		},
 		async (req, reply) => {
-			const body = req.body as EmailRequestBody;
-			const locale = parseLocale(body.locale);
-
-			if (!body.task || typeof body.task !== "string") {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTask") };
-			}
-
-			if (!tenantService.validateTenantId(body.tenantId)) {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTenantId") };
-			}
-
-			const { canProceed, authToken, user } = await checkTokensBeforeGeneration(
+			return withAgentHandler<EmailRequestBody, unknown>(
 				req,
 				reply,
-				locale,
-				body.tenantId
-			);
-			if (!canProceed) return;
-
-			const userId = user?.userId ?? body.userId;
-			const tenantId = user?.tenantId ?? body.tenantId;
-
-			const branding = await getBrandingForTenant(authToken, body.tenantId, body.branding);
-			const taskWithBranding = buildTaskWithBranding(body.task, branding);
-
-			logger.info(
-				{
-					task: body.task,
-					tenantId,
-					userId,
-					locale,
-					hasBranding: !!branding,
-				},
-				"Content generation request received"
-			);
-
-			try {
-				const result = await runEmailAgentWithRetry(taskWithBranding, {
-					userId,
-					useCache: body.useCache ?? true,
-					locale,
-				});
-
-				if (!result) {
-					reply.status(500);
-					return { error: getErrorMessage(locale, "agentFailedRetries") };
-				}
-
-				const { html, plainText } = await renderEmailWithPlainText(result.output);
-
-				const blockCount =
-					result.output.template === "media_digest" && "blocks" in result.output.props
-						? result.output.props.blocks.length
-						: undefined;
-
-				if (authToken) {
-					await logTokenUsageAfterGeneration(
-						authToken,
+				{ operationName: "Content generation" },
+				async ({ body, locale, userId, tenantId, authToken, taskWithBranding }) => {
+					const result = await runEmailAgentWithRetry(taskWithBranding, {
 						userId,
-						tenantId,
-						result.tokenUsage,
-						"content_generate"
-					);
-				}
+						useCache: body.useCache ?? true,
+						locale,
+					});
 
-				return {
-					template: result.output.template,
-					subject: result.output.subject,
-					html,
-					plainText,
-					metadata: {
-						renderedAt: new Date().toISOString(),
-						size: html.length,
-						blockCount,
-					},
-				};
-			} catch (error) {
-				logger.error(
-					{ error, task: body.task, tenantId: body.tenantId },
-					"Failed to generate content"
-				);
-				reply.status(500);
-				return {
-					error: sanitizeError(error, {
-						fallbackMessage: getErrorMessage(locale, "unknownError"),
-						context: { task: body.task, tenantId: body.tenantId },
-					}),
-				};
-			}
+					if (!result) {
+						reply.status(500);
+						return { error: getErrorMessage(locale, "agentFailedRetries") };
+					}
+
+					const { html, plainText } = await renderEmailWithPlainText(result.output);
+
+					const blockCount =
+						result.output.template === "media_digest" && "blocks" in result.output.props
+							? result.output.props.blocks.length
+							: undefined;
+
+					if (authToken) {
+						await logTokenUsageAfterGeneration(
+							authToken,
+							userId,
+							tenantId,
+							result.tokenUsage,
+							"content_generate"
+						);
+					}
+
+					return {
+						template: result.output.template,
+						subject: result.output.subject,
+						html,
+						plainText,
+						metadata: {
+							renderedAt: new Date().toISOString(),
+							size: html.length,
+							blockCount,
+						},
+					};
+				}
+			);
 		}
 	);
 
@@ -193,81 +108,36 @@ export async function contentAgentRoutes(app: FastifyInstance) {
 			},
 		},
 		async (req, reply) => {
-			const body = req.body as EmailRequestBody;
-			const locale = parseLocale(body.locale);
-
-			if (!body.task || typeof body.task !== "string") {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTask") };
-			}
-
-			if (!tenantService.validateTenantId(body.tenantId)) {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTenantId") };
-			}
-
-			const { canProceed, authToken, user } = await checkTokensBeforeGeneration(
+			return withAgentHandler<EmailRequestBody, unknown>(
 				req,
 				reply,
-				locale,
-				body.tenantId
-			);
-			if (!canProceed) return;
-
-			const userId = user?.userId ?? body.userId;
-			const tenantId = user?.tenantId ?? body.tenantId;
-
-			const branding = await getBrandingForTenant(authToken, body.tenantId, body.branding);
-			const taskWithBranding = buildTaskWithBranding(body.task, branding);
-
-			logger.info(
-				{
-					task: body.task,
-					tenantId,
-					userId,
-					locale,
-					hasBranding: !!branding,
-				},
-				"Content preview request received"
-			);
-
-			try {
-				const result = await runEmailAgent(taskWithBranding, {
-					userId,
-					useCache: body.useCache ?? true,
-					locale,
-				});
-
-				const html = await renderEmail(result.output);
-
-				if (authToken) {
-					await logTokenUsageAfterGeneration(
-						authToken,
+				{ operationName: "Content preview" },
+				async ({ body, locale, userId, tenantId, authToken, taskWithBranding }) => {
+					const result = await runEmailAgent(taskWithBranding, {
 						userId,
-						tenantId,
-						result.tokenUsage,
-						"content_preview"
-					);
-				}
+						useCache: body.useCache ?? true,
+						locale,
+					});
 
-				return {
-					template: result.output.template,
-					subject: result.output.subject,
-					html,
-				};
-			} catch (error) {
-				logger.error(
-					{ error, task: body.task, tenantId: body.tenantId },
-					"Failed to generate content preview"
-				);
-				reply.status(500);
-				return {
-					error: sanitizeError(error, {
-						fallbackMessage: getErrorMessage(locale, "unknownError"),
-						context: { task: body.task, tenantId: body.tenantId },
-					}),
-				};
-			}
+					const html = await renderEmail(result.output);
+
+					if (authToken) {
+						await logTokenUsageAfterGeneration(
+							authToken,
+							userId,
+							tenantId,
+							result.tokenUsage,
+							"content_preview"
+						);
+					}
+
+					return {
+						template: result.output.template,
+						subject: result.output.subject,
+						html,
+					};
+				}
+			);
 		}
 	);
 
@@ -287,78 +157,33 @@ export async function contentAgentRoutes(app: FastifyInstance) {
 			},
 		},
 		async (req, reply) => {
-			const body = req.body as EmailRequestBody;
-			const locale = parseLocale(body.locale);
-
-			if (!body.task || typeof body.task !== "string") {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTask") };
-			}
-
-			if (!tenantService.validateTenantId(body.tenantId)) {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTenantId") };
-			}
-
-			const { canProceed, authToken, user } = await checkTokensBeforeGeneration(
+			return withAgentHandler<EmailRequestBody, unknown>(
 				req,
 				reply,
-				locale,
-				body.tenantId
-			);
-			if (!canProceed) return;
-
-			const userId = user?.userId ?? body.userId;
-			const tenantId = user?.tenantId ?? body.tenantId;
-
-			const branding = await getBrandingForTenant(authToken, body.tenantId, body.branding);
-			const taskWithBranding = buildTaskWithBranding(body.task, branding);
-
-			logger.info(
-				{
-					task: body.task,
-					tenantId,
-					userId,
-					locale,
-					hasBranding: !!branding,
-				},
-				"Visual preview request received"
-			);
-
-			try {
-				const result = await runEmailAgent(taskWithBranding, {
-					userId,
-					useCache: body.useCache ?? true,
-					locale,
-				});
-
-				const html = await generateInteractivePreview(result.output);
-
-				if (authToken) {
-					await logTokenUsageAfterGeneration(
-						authToken,
+				{ operationName: "Visual preview" },
+				async ({ body, locale, userId, tenantId, authToken, taskWithBranding }) => {
+					const result = await runEmailAgent(taskWithBranding, {
 						userId,
-						tenantId,
-						result.tokenUsage,
-						"content_preview_visual"
-					);
-				}
+						useCache: body.useCache ?? true,
+						locale,
+					});
 
-				reply.header("Content-Type", "text/html; charset=utf-8");
-				return html;
-			} catch (error) {
-				logger.error(
-					{ error, task: body.task, tenantId: body.tenantId },
-					"Failed to generate visual preview"
-				);
-				reply.status(500);
-				return {
-					error: sanitizeError(error, {
-						fallbackMessage: getErrorMessage(locale, "unknownError"),
-						context: { task: body.task, tenantId: body.tenantId },
-					}),
-				};
-			}
+					const html = await generateInteractivePreview(result.output);
+
+					if (authToken) {
+						await logTokenUsageAfterGeneration(
+							authToken,
+							userId,
+							tenantId,
+							result.tokenUsage,
+							"content_preview_visual"
+						);
+					}
+
+					reply.header("Content-Type", "text/html; charset=utf-8");
+					return html;
+				}
+			);
 		}
 	);
 
@@ -396,97 +221,57 @@ export async function contentAgentRoutes(app: FastifyInstance) {
 			},
 		},
 		async (req, reply) => {
-			const body = req.body as EmailRequestBody;
-			const locale = parseLocale(body.locale);
-
-			if (!body.task || typeof body.task !== "string") {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTask") };
-			}
-
-			if (!tenantService.validateTenantId(body.tenantId)) {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTenantId") };
-			}
-
-			const { canProceed, authToken, user } = await checkTokensBeforeGeneration(
+			return withAgentHandler<EmailRequestBody, unknown>(
 				req,
 				reply,
-				locale,
-				body.tenantId
-			);
-			if (!canProceed) return;
-
-			const userId = user?.userId ?? body.userId;
-			const tenantId = user?.tenantId ?? body.tenantId;
-
-			const branding = await getBrandingForTenant(authToken, body.tenantId, body.branding);
-			const taskWithBranding = buildTaskWithBranding(body.task, branding);
-
-			logger.info(
 				{
-					task: body.task,
-					tenantId,
-					userId,
-					locale,
-					hasCurrentTemplate: !!body.currentTemplate,
-					hasBranding: !!branding,
+					operationName: "Agent invoke",
+					logFields: (body) => ({ hasCurrentTemplate: !!(body as EmailRequestBody).currentTemplate }),
 				},
-				"Agent invoke request received"
-			);
-
-			try {
-				const result = await runAgentWithConversation(taskWithBranding, {
-					userId,
-					useCache: body.currentTemplate ? false : body.useCache ?? true,
-					locale,
-					currentTemplate: body.currentTemplate,
-				});
-
-				if (authToken) {
-					await logTokenUsageAfterGeneration(
-						authToken,
+				async ({ body, locale, userId, tenantId, authToken, taskWithBranding }) => {
+					const result = await runAgentWithConversation(taskWithBranding, {
 						userId,
-						tenantId,
-						result.tokenUsage,
-						body.currentTemplate ? "content_modify" : "content_invoke"
-					);
-				}
+						useCache: body.currentTemplate ? false : body.useCache ?? true,
+						locale,
+						currentTemplate: body.currentTemplate,
+					});
 
-				if (result.type === "conversation") {
+					if (authToken) {
+						await logTokenUsageAfterGeneration(
+							authToken,
+							userId,
+							tenantId,
+							result.tokenUsage,
+							body.currentTemplate ? "content_modify" : "content_invoke"
+						);
+					}
+
+					if (result.type === "conversation") {
+						return {
+							type: "conversation",
+							message: result.message,
+							tokenUsage: result.tokenUsage,
+						};
+					}
+
+					let html: string | undefined;
+					try {
+						html = await renderEmail(result.output);
+					} catch (renderError) {
+						logger.warn(
+							{ error: renderError, template: result.output.template },
+							"Failed to render HTML"
+						);
+					}
+
 					return {
-						type: "conversation",
-						message: result.message,
+						type: "email",
+						output: result.output,
+						html,
 						tokenUsage: result.tokenUsage,
 					};
 				}
-
-				let html: string | undefined;
-				try {
-					html = await renderEmail(result.output);
-				} catch (renderError) {
-					logger.warn(
-						{ error: renderError, template: result.output.template },
-						"Failed to render HTML"
-					);
-				}
-
-				return {
-					type: "email",
-					output: result.output,
-					html,
-					tokenUsage: result.tokenUsage,
-				};
-			} catch (error) {
-				logger.error({ error, task: body.task, tenantId: body.tenantId }, "Failed to invoke agent");
-				reply.status(500);
-				return {
-					error: sanitizeError(error, {
-						fallbackMessage: getErrorMessage(locale, "unknownError"),
-						context: { task: body.task, tenantId: body.tenantId },
-					}),
-				};
-			}
+			);
 		}
 	);
 
@@ -524,33 +309,10 @@ export async function contentAgentRoutes(app: FastifyInstance) {
 			const body = req.body as RefineRequestBody;
 			const locale = parseLocale(body.locale);
 
-			if (!body.task || typeof body.task !== "string") {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTask") };
-			}
-
-			if (!tenantService.validateTenantId(body.tenantId)) {
-				reply.status(400);
-				return { error: getErrorMessage(locale, "missingTenantId") };
-			}
-
 			if (!body.currentTemplate) {
 				reply.status(400);
 				return { error: "Current template is required" };
 			}
-
-			const { canProceed, authToken, user } = await checkTokensBeforeGeneration(
-				req,
-				reply,
-				locale,
-				body.tenantId
-			);
-			if (!canProceed) return;
-
-			const userId = user?.userId ?? body.userId;
-			const tenantId = user?.tenantId ?? body.tenantId;
-
-			const branding = await getBrandingForTenant(authToken, body.tenantId, body.branding);
 
 			const currentTemplateJson = JSON.stringify(body.currentTemplate, null, 2);
 			const refinementTask = `I have an existing email template that I want to modify. Here is the current state of the template:
@@ -563,65 +325,49 @@ Please refine this template according to the following instruction: ${body.task}
 
 Keep the same template type (${body.currentTemplate.template}) and maintain the overall structure, but apply the requested changes. Return the complete updated template.`;
 
-			const taskWithBranding = buildTaskWithBranding(refinementTask, branding);
+			const modifiedBody = { ...body, task: refinementTask };
 
-			logger.info(
+			return withAgentHandler<RefineRequestBody, unknown>(
+				{ ...req, body: modifiedBody } as typeof req,
+				reply,
 				{
-					task: body.task,
-					tenantId,
-					userId,
-					templateType: body.currentTemplate.template,
-					locale,
-					hasBranding: !!branding,
+					operationName: "Content refine",
+					logFields: () => ({ templateType: body.currentTemplate?.template }),
 				},
-				"Content refine request received"
-			);
-
-			try {
-				const result = await runEmailAgent(taskWithBranding, {
-					userId,
-					useCache: false,
-					locale,
-				});
-
-				let html: string | undefined;
-				try {
-					html = await renderEmail(result.output);
-				} catch (renderError) {
-					logger.warn(
-						{ error: renderError, template: result.output.template },
-						"Failed to render HTML for refine response"
-					);
-				}
-
-				if (authToken) {
-					await logTokenUsageAfterGeneration(
-						authToken,
+				async ({ locale, userId, tenantId, authToken, taskWithBranding }) => {
+					const result = await runEmailAgent(taskWithBranding, {
 						userId,
-						tenantId,
-						result.tokenUsage,
-						"content_refine"
-					);
-				}
+						useCache: false,
+						locale,
+					});
 
-				return {
-					output: result.output,
-					html,
-					tokenUsage: result.tokenUsage,
-				};
-			} catch (error) {
-				logger.error(
-					{ error, task: body.task, tenantId: body.tenantId },
-					"Failed to refine content"
-				);
-				reply.status(500);
-				return {
-					error: sanitizeError(error, {
-						fallbackMessage: getErrorMessage(locale, "unknownError"),
-						context: { task: body.task, tenantId: body.tenantId },
-					}),
-				};
-			}
+					let html: string | undefined;
+					try {
+						html = await renderEmail(result.output);
+					} catch (renderError) {
+						logger.warn(
+							{ error: renderError, template: result.output.template },
+							"Failed to render HTML for refine response"
+						);
+					}
+
+					if (authToken) {
+						await logTokenUsageAfterGeneration(
+							authToken,
+							userId,
+							tenantId,
+							result.tokenUsage,
+							"content_refine"
+						);
+					}
+
+					return {
+						output: result.output,
+						html,
+						tokenUsage: result.tokenUsage,
+					};
+				}
+			);
 		}
 	);
 

@@ -45,6 +45,14 @@ export interface LocaleMessages {
     rendering: string;
     finalizing: string;
   };
+  agentEvents: {
+    thinking: string;
+    processingAttachments: string;
+    callingTool: string;
+    toolCompleted: string;
+    generatingImage: string;
+    generatingVideo: string;
+  };
 }
 
 const localeCache = new Map<Locale, LocaleMessages>();
@@ -113,6 +121,14 @@ function getHardcodedFallback(): LocaleMessages {
       rendering: "Rendering email...",
       finalizing: "Finalizing...",
     },
+    agentEvents: {
+      thinking: "Analyzing request...",
+      processingAttachments: "Processing attached files...",
+      callingTool: "Calling {toolName}...",
+      toolCompleted: "{toolName} completed",
+      generatingImage: "Generating image...",
+      generatingVideo: "Generating video...",
+    },
   };
 }
 
@@ -158,6 +174,21 @@ export function getProgressMessage(
 ): string {
   const messages = getMessages(locale);
   return messages.progress[key];
+}
+
+export function getAgentEventMessage(
+  locale: Locale,
+  key: keyof LocaleMessages["agentEvents"],
+  params?: Record<string, string>
+): string {
+  const messages = getMessages(locale);
+  let message = messages.agentEvents[key];
+  if (params) {
+    for (const [paramKey, paramValue] of Object.entries(params)) {
+      message = message.replace(`{${paramKey}}`, paramValue);
+    }
+  }
+  return message;
 }
 
 export function preloadLocales(): void {

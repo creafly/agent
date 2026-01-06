@@ -1,5 +1,6 @@
 import { appConfig } from "@/core/config/appConfig";
 import { logger } from "@/core/logger";
+import { BaseHttpClient } from "@/infra/http";
 
 export interface CheckCanGenerateResponse {
 	canGenerate: boolean;
@@ -85,106 +86,58 @@ function getDegradationResponse(tenantId: string): CheckCanGenerateResponse {
 	};
 }
 
-export class SubscriptionsClient {
-	private readonly baseUrl: string;
+export class SubscriptionsClient extends BaseHttpClient {
 	private readonly subscriptionsInternalApiKey: string;
 
 	constructor(baseUrl?: string) {
-		this.baseUrl = baseUrl ?? appConfig.SUBSCRIPTIONS_SERVICE_URL;
+		super({
+			baseUrl: baseUrl ?? appConfig.SUBSCRIPTIONS_SERVICE_URL,
+			serviceName: "Subscriptions",
+		});
 		this.subscriptionsInternalApiKey = appConfig.SUBSCRIPTIONS_INTERNAL_API_KEY;
 	}
 
 	async checkCanGenerate(authToken: string, tenantId?: string): Promise<CheckCanGenerateResponse> {
-		const url = `${this.baseUrl}/api/v1/subscription/check`;
+		const response = await this.get<CheckCanGenerateResponse>(
+			"/api/v1/subscription/check",
+			authToken,
+			{ tenantId },
+		);
 
-		logger.debug({ url, tenantId }, "Checking token availability");
-
-		const headers: Record<string, string> = {
-			Authorization: authToken.startsWith("Bearer ") ? authToken : `Bearer ${authToken}`,
-			"Content-Type": "application/json",
-		};
-
-		if (tenantId) {
-			headers["X-Tenant-ID"] = tenantId;
-		}
-
-		try {
-			const response = await fetch(url, {
-				method: "GET",
-				headers,
-			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				logger.error({ status: response.status, error: errorText }, "Failed to check subscription");
-
-				if (response.status >= 500) {
-					return getDegradationResponse(tenantId || "unknown");
-				}
-
-				return {
-					canGenerate: false,
-					remainingTokens: 0,
-				};
+		if (!response.ok) {
+			if (response.status >= 500 || response.status === 0) {
+				return getDegradationResponse(tenantId || "unknown");
 			}
-
-			const data = (await response.json()) as CheckCanGenerateResponse;
-			logger.debug(
-				{
-					canGenerate: data.canGenerate,
-					remainingTokens: data.remainingTokens,
-				},
-				"Token check result",
-			);
-
-			return data;
-		} catch (error) {
-			logger.error({ error }, "Failed to connect to subscription service");
-			return getDegradationResponse(tenantId || "unknown");
+			return { canGenerate: false, remainingTokens: 0 };
 		}
+
+		return response.data ?? { canGenerate: false, remainingTokens: 0 };
 	}
 
 	async logUsage(request: LogUsageRequest, authToken: string): Promise<boolean> {
-		const url = `${this.baseUrl}/api/v1/usage`;
+		logger.info({ request: JSON.stringify(request) }, "Logging token usage - request body");
 
-		logger.info({ url, request: JSON.stringify(request) }, "Logging token usage - request body");
+		const response = await this.post<unknown, LogUsageRequest>(
+			"/api/v1/usage",
+			request,
+			authToken,
+			{ tenantId: request.tenantId },
+		);
 
-		const headers: Record<string, string> = {
-			Authorization: authToken.startsWith("Bearer ") ? authToken : `Bearer ${authToken}`,
-			"Content-Type": "application/json",
-		};
-
-		if (request.tenantId) {
-			headers["X-Tenant-ID"] = request.tenantId;
-		}
-
-		try {
-			const response = await fetch(url, {
-				method: "POST",
-				headers,
-				body: JSON.stringify(request),
-			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				logger.error({ status: response.status, error: errorText }, "Failed to log token usage");
-				return false;
-			}
-
-			logger.info(
-				{
-					userId: request.userId,
-					inputTokens: request.inputTokens,
-					outputTokens: request.outputTokens,
-				},
-				"Token usage logged",
-			);
-
-			return true;
-		} catch (error) {
-			logger.error({ error }, "Failed to connect to subscription service for usage logging");
+		if (!response.ok) {
 			return false;
 		}
+
+		logger.info(
+			{
+				userId: request.userId,
+				inputTokens: request.inputTokens,
+				outputTokens: request.outputTokens,
+			},
+			"Token usage logged",
+		);
+
+		return true;
 	}
 
 	async logUsageInternal(request: LogUsageRequest): Promise<boolean> {
@@ -195,55 +148,35 @@ export class SubscriptionsClient {
 			return false;
 		}
 
-		const url = `${this.baseUrl}/api/v1/internal/usage`;
-
 		logger.info(
-			{ url, request: JSON.stringify(request) },
+			{ request: JSON.stringify(request) },
 			"Logging token usage (internal) - request body",
 		);
 
-		const headers: Record<string, string> = {
-			"X-Internal-API-Key": this.subscriptionsInternalApiKey,
-			"Content-Type": "application/json",
-		};
+		const response = await this.post<unknown, LogUsageRequest>(
+			"/api/v1/internal/usage",
+			request,
+			undefined,
+			{
+				tenantId: request.tenantId,
+				headers: { "X-Internal-API-Key": this.subscriptionsInternalApiKey },
+			},
+		);
 
-		if (request.tenantId) {
-			headers["X-Tenant-ID"] = request.tenantId;
-		}
-
-		try {
-			const response = await fetch(url, {
-				method: "POST",
-				headers,
-				body: JSON.stringify(request),
-			});
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				logger.error(
-					{ status: response.status, error: errorText },
-					"Failed to log token usage (internal)",
-				);
-				return false;
-			}
-
-			logger.info(
-				{
-					userId: request.userId,
-					inputTokens: request.inputTokens,
-					outputTokens: request.outputTokens,
-				},
-				"Token usage logged (internal)",
-			);
-
-			return true;
-		} catch (error) {
-			logger.error(
-				{ error },
-				"Failed to connect to subscription service for internal usage logging",
-			);
+		if (!response.ok) {
 			return false;
 		}
+
+		logger.info(
+			{
+				userId: request.userId,
+				inputTokens: request.inputTokens,
+				outputTokens: request.outputTokens,
+			},
+			"Token usage logged (internal)",
+		);
+
+		return true;
 	}
 }
 
@@ -255,16 +188,3 @@ export function getSubscriptionsClient(): SubscriptionsClient {
 	}
 	return _subscriptionsClient;
 }
-
-/** @deprecated Use getSubscriptionsClient() instead */
-export const subscriptionsClient = {
-	get checkCanGenerate() {
-		return getSubscriptionsClient().checkCanGenerate.bind(getSubscriptionsClient());
-	},
-	get logUsage() {
-		return getSubscriptionsClient().logUsage.bind(getSubscriptionsClient());
-	},
-	get logUsageInternal() {
-		return getSubscriptionsClient().logUsageInternal.bind(getSubscriptionsClient());
-	},
-};

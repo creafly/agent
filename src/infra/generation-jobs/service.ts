@@ -97,6 +97,17 @@ export class GenerationJobService {
 		});
 	}
 
+	emitAgentEvent(jobId: string, event: { type: string; toolName?: string; message?: string }): void {
+		this.emitEvent({
+			type: "job:agent_event",
+			jobId,
+			eventType: event.type,
+			toolName: event.toolName || null,
+			message: event.message || null,
+			timestamp: new Date().toISOString(),
+		});
+	}
+
 	emitChunk(jobId: string, position: number, chunk: string): void {
 		this.emitEvent({
 			type: "job:chunk",

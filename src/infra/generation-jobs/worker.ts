@@ -1,14 +1,11 @@
 import { logger } from "@/core/logger";
-import { getProgressMessage, parseLocale, type LocaleMessages } from "@/core/i18n";
+import { getProgressMessage, parseLocale, type Locale, type LocaleMessages } from "@/core/i18n";
 import { generationJobRepository } from "./repository";
 import { generationJobService } from "./service";
 import { sseEventManager } from "./sse-manager";
-import {
-	runAgentWithConversation,
-	type AgentResultWithConversation,
-} from "@/application/ai/runAgent";
 import { renderEmail } from "@/application/renderer/renderEmail";
 import { logTokenUsageForBackgroundJob } from "@/infra/subscriptions/tokenGuard";
+import { resolveGenerationStrategy, type GenerationOutput } from "./strategies";
 import type { EmailAgentOutput } from "@/application/ai/outputSchemas";
 import type {
 	GenerationJob,
@@ -18,6 +15,8 @@ import type {
 	GenerationResult,
 	TokenUsage,
 	ErrorCode,
+	ImageContent,
+	VideoContent,
 } from "./types";
 import { defaultWorkerConfig, ErrorCodes } from "./types";
 
@@ -145,7 +144,7 @@ export class GenerationWorker {
 
 		const input = job.input as GenerateJobInput | RefineJobInput;
 		const locale = parseLocale("language" in input ? input.language : undefined);
-		const contentProgressKey: ProgressKey = job.type === "refine" ? "refining" : "generating";
+		const contentProgressKey = job.type === "refine" ? "refining" : "generating" as const;
 
 		try {
 			generationJobService.emitJobStarted(job);
@@ -158,10 +157,10 @@ export class GenerationWorker {
 				getProgressMessage(locale, contentProgressKey),
 			);
 
-			const result = await this.runGeneration(job);
+			const result = await this.runGeneration(job, locale);
 
 			let html: string | null = null;
-			if (result.type === "email" && result.output) {
+			if (result.type === "email" && "output" in result && result.output) {
 				await generationJobService.emitProgress(
 					job.id,
 					75,
@@ -174,14 +173,15 @@ export class GenerationWorker {
 
 			const generationResult: GenerationResult = this.mapToGenerationResult(result);
 
-			const tokenUsage: TokenUsage | null = result.tokenUsage
-				? {
-						inputTokens: result.tokenUsage.promptTokens,
-						outputTokens: result.tokenUsage.completionTokens,
-						totalTokens: result.tokenUsage.totalTokens,
-						model: result.tokenUsage.modelName,
-					}
-				: null;
+			const tokenUsage: TokenUsage | null =
+				"tokenUsage" in result && result.tokenUsage
+					? {
+							inputTokens: result.tokenUsage.promptTokens,
+							outputTokens: result.tokenUsage.completionTokens,
+							totalTokens: result.tokenUsage.totalTokens,
+							model: result.tokenUsage.modelName,
+						}
+					: null;
 
 			await generationJobService.completeJob(job.id, generationResult, html, tokenUsage);
 
@@ -201,30 +201,14 @@ export class GenerationWorker {
 		}
 	}
 
-	private async runGeneration(job: GenerationJob): Promise<AgentResultWithConversation> {
-		const input = job.input as GenerateJobInput | RefineJobInput;
-
-		const options = {
-			userId: job.userId,
-			threadId: job.conversationId || undefined,
-			useCache: false,
-		};
-
-		if (job.type === "refine" && "existingTemplate" in input) {
-			const refineInput = input as RefineJobInput;
-			return runAgentWithConversation(refineInput.task, {
-				...options,
-				currentTemplate: {
-					template: refineInput.existingTemplate,
-					subject: "",
-					props: refineInput.existingProps,
-					blocks: refineInput.existingBlocks,
-				},
-			});
-		}
-
-		const generateInput = input as GenerateJobInput;
-		return runAgentWithConversation(generateInput.task, options);
+	private async runGeneration(job: GenerationJob, locale: Locale): Promise<GenerationOutput> {
+		const strategy = resolveGenerationStrategy(job);
+		
+		return strategy.execute({
+			job,
+			locale,
+			emitAgentEvent: (jobId, event) => generationJobService.emitAgentEvent(jobId, event),
+		});
 	}
 
 	private async renderEmailHtml(output: EmailAgentOutput): Promise<string | null> {
@@ -237,7 +221,62 @@ export class GenerationWorker {
 		}
 	}
 
-	private mapToGenerationResult(result: AgentResultWithConversation): GenerationResult {
+	private mapToGenerationResult(result: GenerationOutput): GenerationResult {
+		if (result.type === "image") {
+			const imageOutput = result.imageOutput;
+
+			if (!imageOutput.prompt && !imageOutput.imageUrl && !imageOutput.imageBase64) {
+				return {
+					type: "conversation",
+					content: imageOutput.summary,
+				};
+			}
+
+			const imageContent: ImageContent = {
+				type: "image",
+				prompt: imageOutput.prompt,
+				style: imageOutput.style,
+				summary: imageOutput.summary,
+				imageUrl: imageOutput.imageUrl,
+				imageBase64: imageOutput.imageBase64,
+				revisedPrompt: imageOutput.revisedPrompt,
+			};
+
+			return {
+				type: "image",
+				summary: imageOutput.summary,
+				imageContent,
+			};
+		}
+
+		if (result.type === "video") {
+			const videoOutput = result.videoOutput;
+
+			if (!videoOutput.prompt && !videoOutput.videoUrl) {
+				return {
+					type: "conversation",
+					content: videoOutput.summary,
+				};
+			}
+
+			const videoContent: VideoContent = {
+				type: "video",
+				prompt: videoOutput.prompt,
+				style: videoOutput.style,
+				summary: videoOutput.summary,
+				videoUrl: videoOutput.videoUrl,
+				thumbnailUrl: videoOutput.thumbnailUrl,
+				durationSeconds: videoOutput.durationSeconds,
+				aspectRatio: videoOutput.aspectRatio,
+			};
+
+			return {
+				type: "video",
+				summary: videoOutput.summary,
+				videoContent,
+			};
+		}
+
 		if (result.type === "email") {
 			const output = result.output;
 			const blocks = "blocks" in output.props ? output.props.blocks : undefined;
@@ -246,14 +285,22 @@ export class GenerationWorker {
 				type: "email",
 				template: output.template,
 				subject: output.subject,
+				summary: output.summary,
 				props: output.props as Record<string, unknown>,
 				blocks: blocks as Record<string, unknown>[] | undefined,
 			};
 		}
 
+		if ("message" in result) {
+			return {
+				type: "conversation",
+				content: result.message,
+			};
+		}
+
 		return {
 			type: "conversation",
-			content: result.message,
+			content: "Generation completed",
 		};
 	}
 

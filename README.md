@@ -21,7 +21,7 @@ Content Agent is a stateless microservice that generates professional email temp
 - **Localization (i18n)**: Support for multiple languages (en-US, ru-RU)
 - **Rate Limiting & Caching**: Built-in rate limiting and response caching
 - **Prometheus Metrics**: Full observability with Prometheus integration
-- **Sentry Integration**: Error tracking and performance monitoring
+- **Loki Integration**: Centralized logging with Grafana Loki
 - **Docker Ready**: Multi-stage Dockerfile and Docker Compose setup
 
 ## Quick Start
@@ -157,7 +157,7 @@ The `media_digest` template supports these block types:
 │  (React Email Components → HTML/Plain Text)                 │
 ├─────────────────────────────────────────────────────────────┤
 │                  Infrastructure Layer                        │
-│  (PostgreSQL, Prometheus, Sentry, Cache, Rate Limiter)      │
+│  (PostgreSQL, Prometheus, Loki, Cache, Rate Limiter)        │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -181,7 +181,8 @@ The `media_digest` template supports these block types:
 | `LLM_TEMPERATURE` | Generation temperature               | `0`       |
 | `DATABASE_URL`    | PostgreSQL connection string         | -         |
 | `API_PORT`        | Server port                          | `3000`    |
-| `SENTRY_DSN`      | Sentry DSN for error tracking        | -         |
+| `LOKI_ENABLED`    | Enable Loki logging                  | `false`   |
+| `LOKI_URL`        | Loki push API URL                    | `http://localhost:3100` |
 | `LOG_LEVEL`       | Log level (debug, info, warn, error) | `info`    |
 
 See `.env.example` for complete list.

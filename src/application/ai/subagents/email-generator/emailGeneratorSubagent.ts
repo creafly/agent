@@ -1,35 +1,27 @@
-import { ChatOpenAI } from "@langchain/openai";
 import { createAgent, tool, toolStrategy } from "langchain";
 import { z } from "zod";
 import { listTemplatesTool } from "@/application/ai/tools/listTemplates";
 import { describeBlocksTool } from "@/application/ai/tools/describeBlocks";
 import { getCurrentDateTool } from "@/application/ai/tools/getCurrentDate";
-import { agentConfig } from "@/core/config/agentConfig";
 import { EMAIL_GENERATOR_PROMPT } from "@/application/ai/prompts/email_generator";
 import { EmailGeneratorOutputSchemas } from "@/application/ai/subagents/email-generator/schemas";
+import { createChatModel } from "@/application/ai/llmFactory";
+import { agentConfig } from "@/core/config/agentConfig";
+import { logger } from "@/core/logger";
 
-let cachedModel: ChatOpenAI | null = null;
 let cachedSubagent: ReturnType<typeof createAgent> | null = null;
 
-function getModel(): ChatOpenAI {
-	if (!cachedModel) {
-		cachedModel = new ChatOpenAI({
-			apiKey: agentConfig.LLM_API_KEY,
-			temperature: agentConfig.LLM_TEMPERATURE,
-			model: agentConfig.LLM_MODEL_NAME,
-			configuration: {
-				apiKey: agentConfig.LLM_API_KEY,
-				baseURL: agentConfig.LLM_BASE_URL,
-			},
-		});
-	}
-	return cachedModel;
-}
-
-function getEmailGeneratorSubagent(): ReturnType<typeof createAgent> {
+async function getEmailGeneratorSubagent(): Promise<ReturnType<typeof createAgent>> {
 	if (!cachedSubagent) {
+		const model = await createChatModel({
+			modelName: agentConfig.LLM_EMAIL_MODEL_NAME,
+			temperature: agentConfig.LLM_EMAIL_TEMPERATURE,
+			modelProvider: agentConfig.LLM_EMAIL_MODEL_PROVIDER ?? agentConfig.LLM_MODEL_PROVIDER,
+			baseUrl: agentConfig.LLM_EMAIL_BASE_URL ?? agentConfig.LLM_BASE_URL,
+			apiKey: agentConfig.LLM_EMAIL_API_KEY ?? agentConfig.LLM_API_KEY,
+		});
 		cachedSubagent = createAgent({
-			model: getModel(),
+			model,
 			tools: [listTemplatesTool, describeBlocksTool, getCurrentDateTool],
 			systemPrompt: EMAIL_GENERATOR_PROMPT,
 			responseFormat: toolStrategy(EmailGeneratorOutputSchemas),
@@ -40,12 +32,21 @@ function getEmailGeneratorSubagent(): ReturnType<typeof createAgent> {
 
 export const generateEmailTool = tool(
 	async ({ task, tenantBranding }) => {
+		if (!agentConfig.LLM_EMAIL_ENABLED) {
+			logger.info("Email generation is disabled");
+			return JSON.stringify({
+				type: "error",
+				message:
+					"Email generation is currently unavailable. This feature has been disabled by the administrator.",
+			});
+		}
+
 		let fullTask = task;
 		if (tenantBranding) {
 			fullTask = `${task}\n\nBranding Context:\n${tenantBranding}`;
 		}
 
-		const subagent = getEmailGeneratorSubagent();
+		const subagent = await getEmailGeneratorSubagent();
 		const result = await subagent.invoke({
 			messages: [{ role: "user", content: fullTask }],
 		});
@@ -68,12 +69,12 @@ Use this tool when the user wants to create or generate an email.`,
 			task: z
 				.string()
 				.describe(
-					"Detailed description of the email to generate, including recipient info, purpose, and any specific content"
+					"Detailed description of the email to generate, including recipient info, purpose, and any specific content",
 				),
 			tenantBranding: z
 				.string()
 				.optional()
 				.describe("Optional branding context (brand name, colors, logo URL) to apply to the email"),
 		}),
-	}
+	},
 );

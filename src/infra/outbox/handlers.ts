@@ -1,5 +1,5 @@
 import { logger } from "@/core/logger";
-import { subscriptionsClient, type LogUsageRequest } from "@/infra/subscriptions/client";
+import { getSubscriptionsClient, type LogUsageRequest } from "@/infra/subscriptions/client";
 import type { EventHandler, OutboxEvent, UsageLoggedPayload } from "./types";
 
 export class UsageEventHandler implements EventHandler {
@@ -34,7 +34,7 @@ export class UsageEventHandler implements EventHandler {
 			"Processing usage.logged event",
 		);
 
-		const success = await subscriptionsClient.logUsageInternal(request);
+		const success = await getSubscriptionsClient().logUsageInternal(request);
 
 		if (!success) {
 			throw new Error("Failed to log usage to subscriptions service");

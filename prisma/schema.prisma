@@ -95,7 +95,7 @@ model ConversationMessage {
   conversationId String
   role           String   // "user" | "assistant"
   content        String
-  type           String?  // "email" | "conversation" | "subscription_error"
+  type           String?  // "email" | "conversation" | "subscription_error" | "image" | "video"
   html           String?
   template       String?
   subject        String?
@@ -103,6 +103,9 @@ model ConversationMessage {
   props          Json?
   blocks         Json?
   tokenUsage     Json?
+  imageContent   Json?
+  videoContent   Json?
+  attachments    Json?
   createdAt      DateTime @default(now())
 
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)

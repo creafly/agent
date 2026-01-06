@@ -13,7 +13,7 @@ export interface CreateMessageInput {
 	conversationId: string;
 	role: "user" | "assistant";
 	content: string;
-	type?: "email" | "conversation" | "subscription_error";
+	type?: "email" | "conversation" | "subscription_error" | "image" | "video";
 	html?: string;
 	template?: string;
 	subject?: string;
@@ -21,6 +21,9 @@ export interface CreateMessageInput {
 	props?: InputJsonValue;
 	blocks?: InputJsonValue;
 	tokenUsage?: InputJsonValue;
+	imageContent?: InputJsonValue;
+	videoContent?: InputJsonValue;
+	attachments?: InputJsonValue;
 }
 
 export interface ConversationWithMessages extends Conversation {
@@ -181,6 +184,9 @@ export class ConversationService {
 				props: input.props,
 				blocks: input.blocks,
 				tokenUsage: input.tokenUsage,
+				imageContent: input.imageContent,
+				videoContent: input.videoContent,
+				attachments: input.attachments,
 			},
 		});
 

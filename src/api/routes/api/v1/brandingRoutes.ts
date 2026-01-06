@@ -7,6 +7,7 @@ import {
 	type ParsedBranding,
 } from "@/application/services/brandingParser";
 import { sanitizeError } from "@/core/utils";
+import { errorResponseSchema } from "@/api/schemas";
 
 interface ParseBrandingRequest {
 	websiteUrl: string;
@@ -96,13 +97,6 @@ const parseBrandingResponseSchema = {
 		},
 		companyName: { type: "string", nullable: true },
 		tagline: { type: "string", nullable: true },
-		error: { type: "string" },
-	},
-};
-
-const errorResponseSchema = {
-	type: "object",
-	properties: {
 		error: { type: "string" },
 	},
 };

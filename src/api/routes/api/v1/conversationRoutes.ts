@@ -2,6 +2,7 @@ import { FastifyInstance } from "fastify";
 import { conversationService } from "@/application/services/conversationService";
 import { logger } from "@/core/logger";
 import { createAuthHook, createTenantValidatorHook } from "@/api/middleware";
+import { errorResponseSchema } from "@/api/schemas";
 import { Prisma } from "../../../../../generated/prisma/client";
 
 type InputJsonValue = Prisma.InputJsonValue;
@@ -25,6 +26,13 @@ const messageResponseSchema = {
 			items: { type: "object", additionalProperties: true },
 		},
 		tokenUsage: { type: "object", additionalProperties: true, nullable: true },
+		imageContent: { type: "object", additionalProperties: true, nullable: true },
+		videoContent: { type: "object", additionalProperties: true, nullable: true },
+		attachments: {
+			type: "array",
+			nullable: true,
+			items: { type: "object", additionalProperties: true },
+		},
 		createdAt: { type: "string" },
 	},
 } as const;
@@ -83,13 +91,6 @@ const conversationListResponseSchema = {
 	},
 } as const;
 
-const errorResponseSchema = {
-	type: "object",
-	properties: {
-		error: { type: "string" },
-	},
-} as const;
-
 const createConversationBodySchema = {
 	type: "object",
 	required: ["tenantId"],
@@ -114,7 +115,7 @@ const addMessageBodySchema = {
 	properties: {
 		role: { type: "string", enum: ["user", "assistant"] },
 		content: { type: "string" },
-		type: { type: "string", enum: ["email", "conversation", "subscription_error"] },
+		type: { type: "string", enum: ["email", "conversation", "subscription_error", "image", "video"] },
 		html: { type: "string" },
 		template: { type: "string" },
 		subject: { type: "string" },
@@ -122,6 +123,9 @@ const addMessageBodySchema = {
 		props: { type: "object", additionalProperties: true },
 		blocks: { type: "array", items: { type: "object", additionalProperties: true } },
 		tokenUsage: { type: "object", additionalProperties: true },
+		imageContent: { type: "object", additionalProperties: true },
+		videoContent: { type: "object", additionalProperties: true },
+		attachments: { type: "array", items: { type: "object", additionalProperties: true } },
 	},
 	additionalProperties: false,
 } as const;
@@ -138,7 +142,7 @@ interface UpdateConversationBody {
 interface AddMessageBody {
 	role: "user" | "assistant";
 	content: string;
-	type?: "email" | "conversation" | "subscription_error";
+	type?: "email" | "conversation" | "subscription_error" | "image" | "video";
 	html?: string;
 	template?: string;
 	subject?: string;
@@ -146,6 +150,9 @@ interface AddMessageBody {
 	props?: Record<string, unknown>;
 	blocks?: Record<string, unknown>[];
 	tokenUsage?: Record<string, unknown>;
+	imageContent?: Record<string, unknown>;
+	videoContent?: Record<string, unknown>;
+	attachments?: Record<string, unknown>[];
 }
 
 export async function conversationRoutes(app: FastifyInstance) {
@@ -500,6 +507,9 @@ export async function conversationRoutes(app: FastifyInstance) {
 				props: body.props as InputJsonValue,
 				blocks: body.blocks as InputJsonValue,
 				tokenUsage: body.tokenUsage as InputJsonValue,
+				imageContent: body.imageContent as InputJsonValue,
+				videoContent: body.videoContent as InputJsonValue,
+				attachments: body.attachments as InputJsonValue,
 			});
 
 			reply.status(201);

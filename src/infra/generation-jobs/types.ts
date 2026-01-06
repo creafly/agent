@@ -15,13 +15,40 @@ export type SSEEventType =
 	| "job:completed"
 	| "job:failed"
 	| "job:cancelled"
-	| "job:heartbeat";
+	| "job:heartbeat"
+	| "job:agent_event";
+
+export type ContentType = "template" | "image" | "video";
+
+export interface ImageSettings {
+	aspectRatio?: string;
+	style?: string;
+	negativePrompt?: string;
+}
+
+export interface VideoSettings {
+	aspectRatio?: string;
+	style?: string;
+	duration?: string;
+}
+
+export interface Attachment {
+	type: "image" | "document";
+	url: string;
+	name: string;
+	contentType: string;
+}
 
 export interface GenerateJobInput {
 	task: string;
 	language?: string;
 	conversationId?: string;
 	templateType?: string;
+	contentType?: ContentType;
+	tenantBranding?: string;
+	imageSettings?: ImageSettings;
+	videoSettings?: VideoSettings;
+	attachments?: Attachment[];
 }
 
 export interface RefineJobInput {
@@ -31,6 +58,7 @@ export interface RefineJobInput {
 	existingBlocks?: Record<string, unknown>[];
 	conversationId?: string;
 	language?: string;
+	attachments?: Attachment[];
 }
 
 export interface PreviewJobInput {
@@ -40,8 +68,31 @@ export interface PreviewJobInput {
 
 export type JobInput = GenerateJobInput | RefineJobInput | PreviewJobInput;
 
+export interface ImageContent {
+	type: "image";
+	prompt: string;
+	negativePrompt?: string;
+	aspectRatio?: string;
+	style: string;
+	summary: string;
+	imageUrl?: string;
+	imageBase64?: string;
+	revisedPrompt?: string;
+}
+
+export interface VideoContent {
+	type: "video";
+	prompt: string;
+	style: string;
+	summary: string;
+	videoUrl?: string;
+	thumbnailUrl?: string;
+	durationSeconds?: number;
+	aspectRatio?: string;
+}
+
 export interface GenerationResult {
-	type: "email" | "conversation";
+	type: "email" | "conversation" | "image" | "video";
 	content?: string;
 	template?: string;
 	subject?: string;
@@ -49,6 +100,8 @@ export interface GenerationResult {
 	blocks?: Record<string, unknown>[];
 	html?: string;
 	summary?: string;
+	imageContent?: ImageContent;
+	videoContent?: VideoContent;
 }
 
 export interface TokenUsage {
@@ -153,6 +206,15 @@ export interface JobHeartbeatEvent {
 	timestamp: string;
 }
 
+export interface JobAgentEvent {
+	type: "job:agent_event";
+	jobId: string;
+	eventType: string;
+	toolName: string | null;
+	message: string | null;
+	timestamp: string;
+}
+
 export type SSEEvent =
 	| JobStartedEvent
 	| JobProgressEvent
@@ -160,7 +222,8 @@ export type SSEEvent =
 	| JobCompletedEvent
 	| JobFailedEvent
 	| JobCancelledEvent
-	| JobHeartbeatEvent;
+	| JobHeartbeatEvent
+	| JobAgentEvent;
 
 export interface GenerationWorkerConfig {
 	pollIntervalMs: number;

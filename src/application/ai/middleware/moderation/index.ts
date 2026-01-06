@@ -1,9 +1,9 @@
 import { createMiddleware, AIMessage } from "langchain";
-import { ChatOpenAI } from "@langchain/openai";
 import { logger } from "@/core/logger";
-import { agentConfig } from "@/core/config/agentConfig";
 import { moderationConfig } from "@/core/config/moderationConfig";
+import { agentConfig } from "@/core/config/agentConfig";
 import { MODERATION_SYSTEM_PROMPT } from "./prompts";
+import { createChatModel } from "@/application/ai/llmFactory";
 import {
 	ModerationConfig,
 	ModerationResult,
@@ -52,9 +52,9 @@ interface FlaggedRequestPayload {
  */
 export function moderationMiddleware(config: ModerationConfig = {}) {
 	const {
-		enabled = moderationConfig.MODERATION_ENABLED,
-		modelName = moderationConfig.MODERATION_MODEL,
-		confidenceThreshold = moderationConfig.MODERATION_CONFIDENCE_THRESHOLD,
+		enabled = moderationConfig.LLM_MODERATION_ENABLED,
+		modelName = moderationConfig.LLM_MODERATION_MODEL_NAME,
+		confidenceThreshold = moderationConfig.LLM_MODERATION_CONFIDENCE_THRESHOLD,
 		supportServiceUrl = moderationConfig.SUPPORT_SERVICE_URL,
 		supportInternalApiKey = moderationConfig.SUPPORT_INTERNAL_API_KEY,
 		logFlagged = true,
@@ -65,22 +65,20 @@ export function moderationMiddleware(config: ModerationConfig = {}) {
 
 	const MAX_CONTENT_LENGTH = 10000;
 
-	const moderationModel = new ChatOpenAI({
-		apiKey: agentConfig.LLM_API_KEY,
-		temperature: 0,
-		model: modelName,
-		configuration: {
-			apiKey: agentConfig.LLM_API_KEY,
-			baseURL: agentConfig.LLM_BASE_URL,
-		},
-	});
-
 	async function analyzeContent(content: string): Promise<ModerationResult> {
 		try {
 			const truncatedContent =
 				content.length > MAX_CONTENT_LENGTH ? content.substring(0, MAX_CONTENT_LENGTH) : content;
 
-			const response = await moderationModel.invoke([
+			const model = await createChatModel({
+				modelName: modelName,
+				temperature: moderationConfig.LLM_MODERATION_TEMPERATURE,
+				modelProvider: moderationConfig.LLM_MODERATION_MODEL_PROVIDER ?? agentConfig.LLM_MODEL_PROVIDER,
+				baseUrl: moderationConfig.LLM_MODERATION_BASE_URL ?? agentConfig.LLM_BASE_URL,
+				apiKey: moderationConfig.LLM_MODERATION_API_KEY ?? agentConfig.LLM_API_KEY,
+			});
+
+			const response = await model.invoke([
 				{ role: "system", content: MODERATION_SYSTEM_PROMPT },
 				{ role: "user", content: `Analyze this message:\n\n${truncatedContent}` },
 			]);

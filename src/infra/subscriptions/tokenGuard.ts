@@ -1,5 +1,5 @@
 import { FastifyRequest, FastifyReply } from "fastify";
-import { subscriptionsClient } from "./client";
+import { getSubscriptionsClient } from "./client";
 import { identityClient, type IdentityUser } from "@/infra/identity";
 import { outboxRepository } from "@/infra/outbox/repository";
 import type { UsageLoggedPayload } from "@/infra/outbox/types";
@@ -108,7 +108,7 @@ export async function checkTokensBeforeGeneration(
 
 	const effectiveTenantId = tenantId ?? user.tenantId;
 
-	const checkResult = await subscriptionsClient.checkCanGenerate(authToken, effectiveTenantId);
+	const checkResult = await getSubscriptionsClient().checkCanGenerate(authToken, effectiveTenantId);
 
 	const subscriptionStatus = checkResult.subscription?.status;
 	const isSubscriptionValid = subscriptionStatus === "active" || subscriptionStatus === "trialing";
@@ -155,6 +155,7 @@ export async function checkTokensBeforeGeneration(
 		reply.status(402);
 		reply.send({
 			error: getTokenLimitExceededMessage(locale),
+			code: "INSUFFICIENT_TOKENS",
 			remainingTokens: checkResult.remainingTokens,
 		});
 		return { canProceed: false, authToken, user };

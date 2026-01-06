@@ -1,51 +1,23 @@
 import { appConfig } from "@/core/config/appConfig";
-import { logger } from "@/core/logger";
+import { BaseHttpClient } from "@/infra/http";
 import type { TenantBranding, BrandingContext } from "./types";
 
-export class BrandingClient {
-	private readonly baseUrl: string;
-
+export class BrandingClient extends BaseHttpClient {
 	constructor(baseUrl?: string) {
-		this.baseUrl = baseUrl ?? appConfig.BRANDING_SERVICE_URL;
+		super({
+			baseUrl: baseUrl ?? appConfig.BRANDING_SERVICE_URL,
+			serviceName: "Branding",
+		});
 	}
 
 	async getBrandingByTenant(accessToken: string, tenantId: string): Promise<TenantBranding | null> {
-		const url = `${this.baseUrl}/api/v1/branding`;
+		const response = await this.get<TenantBranding>("/api/v1/branding", accessToken, { tenantId });
 
-		logger.debug({ url, tenantId }, "Fetching branding from Branding service");
-
-		try {
-			const response = await fetch(url, {
-				method: "GET",
-				headers: {
-					Authorization: `Bearer ${accessToken}`,
-					"X-Tenant-ID": tenantId,
-					"Content-Type": "application/json",
-				},
-			});
-
-			if (response.status === 404) {
-				logger.debug({ tenantId }, "No branding found for tenant");
-				return null;
-			}
-
-			if (!response.ok) {
-				const errorText = await response.text();
-				logger.warn({ status: response.status, error: errorText }, "Failed to fetch branding");
-				return null;
-			}
-
-			const data = await response.json();
-			logger.debug(
-				{ tenantId, hasLogos: data.logos?.length > 0, hasColors: data.colors?.length > 0 },
-				"Branding fetched successfully",
-			);
-
-			return data as TenantBranding;
-		} catch (error) {
-			logger.error({ error }, "Failed to connect to Branding service");
+		if (response.status === 404 || !response.ok) {
 			return null;
 		}
+
+		return response.data ?? null;
 	}
 
 	async getBrandingContext(accessToken: string, tenantId: string): Promise<BrandingContext | null> {
@@ -58,7 +30,6 @@ export class BrandingClient {
 		const primaryLogo =
 			branding.logos?.find((logo) => logo.type === "primary") || branding.logos?.[0];
 		const logoUrl = primaryLogo?.fileUrl;
-
 		const brandName = primaryLogo?.name || undefined;
 
 		return {

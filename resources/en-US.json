@@ -35,5 +35,13 @@
     "refining": "Refining template...",
     "rendering": "Rendering email...",
     "finalizing": "Finalizing..."
+  },
+  "agentEvents": {
+    "thinking": "Analyzing request...",
+    "processingAttachments": "Processing attached files...",
+    "callingTool": "Calling {toolName}...",
+    "toolCompleted": "{toolName} completed",
+    "generatingImage": "Generating image...",
+    "generatingVideo": "Generating video..."
   }
 }

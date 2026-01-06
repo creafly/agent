@@ -1,6 +1,6 @@
 export {
   SubscriptionsClient,
-  subscriptionsClient,
+  getSubscriptionsClient,
   type CheckCanGenerateResponse,
   type LogUsageRequest,
 } from "./client";

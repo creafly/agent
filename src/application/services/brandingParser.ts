@@ -1,9 +1,9 @@
 import { JSDOM } from "jsdom";
-import { ChatOpenAI } from "@langchain/openai";
 import { z } from "zod";
 import { logger } from "@/core/logger";
 import { agentConfig } from "@/core/config/agentConfig";
 import { createSafeFetch } from "@/infra/security";
+import { createChatModel } from "@/application/ai/llmFactory";
 
 export interface ParsedLogo {
 	url: string;
@@ -330,11 +330,12 @@ export async function parseBrandingFromWebsite(url: string): Promise<BrandingPar
 	const bodyText = dom.window.document.body?.textContent || "";
 	const visibleText = bodyText.replace(/\s+/g, " ").trim().slice(0, 5000);
 
-	const llm = new ChatOpenAI({
-		model: agentConfig.BRANDING_MODEL,
-		temperature: 0.1,
-		apiKey: agentConfig.LLM_API_KEY,
-		configuration: agentConfig.LLM_BASE_URL ? { baseURL: agentConfig.LLM_BASE_URL } : undefined,
+	const llm = await createChatModel({
+		modelName: agentConfig.LLM_BRANDING_PARSER_MODEL_NAME,
+		temperature: agentConfig.LLM_BRANDING_TEMPERATURE,
+		modelProvider: agentConfig.LLM_BRANDING_MODEL_PROVIDER ?? agentConfig.LLM_MODEL_PROVIDER,
+		baseUrl: agentConfig.LLM_BRANDING_BASE_URL ?? agentConfig.LLM_BASE_URL,
+		apiKey: agentConfig.LLM_BRANDING_API_KEY ?? agentConfig.LLM_API_KEY,
 	});
 
 	const structuredLlm = llm.withStructuredOutput(BrandingSchema, {

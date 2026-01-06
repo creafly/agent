@@ -1,124 +1,74 @@
 import { appConfig } from "@/core/config/appConfig";
-import { logger } from "@/core/logger";
+import { BaseHttpClient } from "@/infra/http";
 
 export interface VerifyTokenResponse {
-  valid: boolean;
-  userId?: string;
-  email?: string;
-  tenantId?: string;
+	valid: boolean;
+	userId?: string;
+	email?: string;
+	tenantId?: string;
 }
 
 export interface ValidateTenantResponse {
-  valid: boolean;
-  isMember: boolean;
-  tenantId?: string;
-  userId?: string;
-  reason?: string;
-  error?: string;
+	valid: boolean;
+	isMember: boolean;
+	tenantId?: string;
+	userId?: string;
+	reason?: string;
+	error?: string;
 }
 
 export interface IdentityUser {
-  userId: string;
-  email: string;
-  tenantId?: string;
+	userId: string;
+	email: string;
+	tenantId?: string;
 }
 
-export class IdentityClient {
-  private readonly baseUrl: string;
+export class IdentityClient extends BaseHttpClient {
+	constructor(baseUrl?: string) {
+		super({
+			baseUrl: baseUrl ?? appConfig.IDENTITY_SERVICE_URL,
+			serviceName: "Identity",
+		});
+	}
 
-  constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl ?? appConfig.IDENTITY_SERVICE_URL;
-  }
+	async verifyToken(accessToken: string): Promise<IdentityUser | null> {
+		const response = await this.get<VerifyTokenResponse>("/api/v1/auth/verify", accessToken);
 
-  async verifyToken(accessToken: string): Promise<IdentityUser | null> {
-    const url = `${this.baseUrl}/api/v1/auth/verify`;
+		if (!response.ok || !response.data) {
+			return null;
+		}
 
-    logger.debug({ url }, "Verifying token with Identity service");
+		const data = response.data;
+		if (!data.valid || !data.userId) {
+			return null;
+		}
 
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-      });
+		return {
+			userId: data.userId,
+			email: data.email ?? "",
+			tenantId: data.tenantId,
+		};
+	}
 
-      if (!response.ok) {
-        const errorText = await response.text();
-        logger.warn(
-          { status: response.status, error: errorText },
-          "Token verification failed"
-        );
-        return null;
-      }
+	async validateTenantAccess(
+		accessToken: string,
+		tenantId: string,
+	): Promise<ValidateTenantResponse> {
+		const response = await this.get<ValidateTenantResponse>(
+			`/api/v1/tenants/${tenantId}/validate`,
+			accessToken,
+		);
 
-      const data = (await response.json()) as VerifyTokenResponse;
+		if (response.status === 401) {
+			return { valid: false, isMember: false, reason: "unauthorized" };
+		}
 
-      if (!data.valid || !data.userId) {
-        logger.debug("Token is not valid or missing userId");
-        return null;
-      }
+		if (!response.ok) {
+			return { valid: false, isMember: false, reason: "request_failed" };
+		}
 
-      logger.debug(
-        { userId: data.userId, email: data.email },
-        "Token verified successfully"
-      );
-
-      return {
-        userId: data.userId,
-        email: data.email ?? "",
-        tenantId: data.tenantId,
-      };
-    } catch (error) {
-      logger.error({ error }, "Failed to connect to Identity service");
-      return null;
-    }
-  }
-
-  async validateTenantAccess(
-    accessToken: string,
-    tenantId: string
-  ): Promise<ValidateTenantResponse> {
-    const url = `${this.baseUrl}/api/v1/tenants/${tenantId}/validate`;
-
-    logger.debug({ url, tenantId }, "Validating tenant access with Identity service");
-
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      if (response.status === 401) {
-        return { valid: false, isMember: false, reason: "unauthorized" };
-      }
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        logger.warn(
-          { status: response.status, error: errorText },
-          "Tenant validation failed"
-        );
-        return { valid: false, isMember: false, reason: "request_failed" };
-      }
-
-      const data = (await response.json()) as ValidateTenantResponse;
-
-      logger.debug(
-        { tenantId, valid: data.valid, isMember: data.isMember },
-        "Tenant validation result"
-      );
-
-      return data;
-    } catch (error) {
-      logger.error({ error }, "Failed to validate tenant access");
-      return { valid: false, isMember: false, reason: "connection_failed" };
-    }
-  }
+		return response.data ?? { valid: false, isMember: false, reason: "no_data" };
+	}
 }
 
 export const identityClient = new IdentityClient();

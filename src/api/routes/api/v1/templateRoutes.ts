@@ -13,6 +13,19 @@ import {
 	getSampleBlocksForType,
 	type TemplateTypeName,
 } from "@/blocks/constants";
+import {
+	templateResponseSchema,
+	templateListResponseSchema,
+	templateSingleResponseSchema,
+	errorResponseSchema,
+	createTemplateBodySchema,
+	updateTemplateBodySchema,
+	blocksListResponseSchema,
+	templateTypesListResponseSchema,
+	sampleBlocksResponseSchema,
+	fontsListResponseSchema,
+	AVAILABLE_FONTS,
+} from "./schemas";
 
 type InputJsonValue = Prisma.InputJsonValue;
 
@@ -39,228 +52,6 @@ function normalizeBlocks(blocks: unknown): unknown[] | null {
 	}
 	return [];
 }
-
-const templateResponseSchema = {
-	type: "object",
-	properties: {
-		id: { type: "string" },
-		tenantId: { type: "string" },
-		name: { type: "string" },
-		subject: { type: "string" },
-		template: { type: "string" },
-		props: { type: "object", additionalProperties: true },
-		blocks: {
-			type: "array",
-			nullable: true,
-			items: { type: "object", additionalProperties: true },
-		},
-		isActive: { type: "boolean" },
-		createdAt: { type: "string" },
-		updatedAt: { type: "string" },
-	},
-} as const;
-
-const templateListResponseSchema = {
-	type: "object",
-	properties: {
-		templates: {
-			type: "array",
-			items: templateResponseSchema,
-		},
-		offset: { type: "integer" },
-		limit: { type: "integer" },
-	},
-} as const;
-
-const templateSingleResponseSchema = {
-	type: "object",
-	properties: {
-		template: templateResponseSchema,
-	},
-} as const;
-
-const errorResponseSchema = {
-	type: "object",
-	properties: {
-		error: { type: "string" },
-	},
-} as const;
-
-const createTemplateBodySchema = {
-	type: "object",
-	required: ["tenantId", "name", "subject", "template", "props"],
-	properties: {
-		tenantId: { type: "string" },
-		name: { type: "string" },
-		subject: { type: "string" },
-		template: { type: "string" },
-		props: { type: "object", additionalProperties: true },
-		blocks: {
-			type: "array",
-			nullable: true,
-			items: { type: "object", additionalProperties: true },
-		},
-	},
-	additionalProperties: false,
-} as const;
-
-const updateTemplateBodySchema = {
-	type: "object",
-	properties: {
-		name: { type: "string" },
-		subject: { type: "string" },
-		template: { type: "string" },
-		props: { type: "object", additionalProperties: true },
-		blocks: {
-			type: "array",
-			nullable: true,
-			items: { type: "object", additionalProperties: true },
-		},
-		isActive: { type: "boolean" },
-	},
-	additionalProperties: false,
-} as const;
-
-const blocksListResponseSchema = {
-	type: "object",
-	properties: {
-		blocks: {
-			type: "array",
-			items: {
-				type: "object",
-				properties: {
-					type: { type: "string" },
-					label: { type: "string" },
-					description: { type: "string" },
-					editableFields: { type: "array", items: { type: "string" } },
-				},
-			},
-		},
-	},
-} as const;
-
-const templateTypesListResponseSchema = {
-	type: "object",
-	properties: {
-		types: {
-			type: "array",
-			items: {
-				type: "object",
-				properties: {
-					type: { type: "string" },
-					label: { type: "string" },
-					description: { type: "string" },
-					supportsBlocks: { type: "boolean" },
-				},
-			},
-		},
-	},
-} as const;
-
-const sampleBlocksResponseSchema = {
-	type: "object",
-	properties: {
-		blocks: {
-			type: "array",
-			items: { type: "object", additionalProperties: true },
-		},
-	},
-} as const;
-
-const fontsListResponseSchema = {
-	type: "object",
-	properties: {
-		fonts: {
-			type: "array",
-			items: {
-				type: "object",
-				properties: {
-					name: { type: "string" },
-					value: { type: "string" },
-					category: { type: "string" },
-				},
-			},
-		},
-	},
-} as const;
-
-const AVAILABLE_FONTS = [
-	{
-		name: "System Default",
-		value:
-			"-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-		category: "system",
-	},
-	{
-		name: "Arial",
-		value: "Arial, Helvetica, sans-serif",
-		category: "sans-serif",
-	},
-	{
-		name: "Helvetica",
-		value: "Helvetica, Arial, sans-serif",
-		category: "sans-serif",
-	},
-	{
-		name: "Verdana",
-		value: "Verdana, Geneva, sans-serif",
-		category: "sans-serif",
-	},
-	{
-		name: "Tahoma",
-		value: "Tahoma, Geneva, sans-serif",
-		category: "sans-serif",
-	},
-	{
-		name: "Trebuchet MS",
-		value: "'Trebuchet MS', Helvetica, sans-serif",
-		category: "sans-serif",
-	},
-	{
-		name: "Georgia",
-		value: "Georgia, 'Times New Roman', serif",
-		category: "serif",
-	},
-	{
-		name: "Times New Roman",
-		value: "'Times New Roman', Times, serif",
-		category: "serif",
-	},
-	{
-		name: "Palatino",
-		value: "'Palatino Linotype', 'Book Antiqua', Palatino, serif",
-		category: "serif",
-	},
-	{
-		name: "Courier New",
-		value: "'Courier New', Courier, monospace",
-		category: "monospace",
-	},
-	{
-		name: "Open Sans",
-		value: "'Open Sans', Arial, sans-serif",
-		category: "google",
-	},
-	{ name: "Roboto", value: "Roboto, Arial, sans-serif", category: "google" },
-	{ name: "Lato", value: "Lato, Arial, sans-serif", category: "google" },
-	{
-		name: "Montserrat",
-		value: "Montserrat, Arial, sans-serif",
-		category: "google",
-	},
-	{ name: "Poppins", value: "Poppins, Arial, sans-serif", category: "google" },
-	{ name: "Inter", value: "Inter, Arial, sans-serif", category: "google" },
-	{
-		name: "Playfair Display",
-		value: "'Playfair Display', Georgia, serif",
-		category: "google",
-	},
-	{
-		name: "Merriweather",
-		value: "Merriweather, Georgia, serif",
-		category: "google",
-	},
-];
 
 interface CreateTemplateBody {
 	tenantId: string;

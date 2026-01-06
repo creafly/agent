@@ -35,5 +35,13 @@
     "refining": "Улучшаем шаблон...",
     "rendering": "Рендерим письмо...",
     "finalizing": "Завершаем..."
+  },
+  "agentEvents": {
+    "thinking": "Анализирую запрос...",
+    "processingAttachments": "Обрабатываю прикреплённые файлы...",
+    "callingTool": "Вызываю {toolName}...",
+    "toolCompleted": "{toolName} завершён",
+    "generatingImage": "Генерирую изображение...",
+    "generatingVideo": "Генерирую видео..."
   }
 }
