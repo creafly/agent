@@ -8,19 +8,21 @@ datasource db {
 }
 
 model Template {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   tenantId  String   
   name      String
   subject   String
   template  String   
   props     Json     
   blocks    Json?    
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
   @@index([tenantId])
   @@index([template])
+  @@index([deletedAt])
   @@map("templates")
 }
 

@@ -17,6 +17,7 @@ export const templateResponseSchema = {
 		isActive: { type: "boolean" },
 		createdAt: { type: "string" },
 		updatedAt: { type: "string" },
+		deletedAt: { type: "string", nullable: true },
 	},
 } as const;
 

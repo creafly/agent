@@ -23,12 +23,27 @@ export interface UpdateTemplateInput {
 
 export class TemplateService {
   async getTemplate(id: string): Promise<Template | null> {
+    return prisma.template.findFirst({
+      where: { id, deletedAt: null },
+    });
+  }
+
+  async getTemplateIncludeDeleted(id: string): Promise<Template | null> {
     return prisma.template.findUnique({
       where: { id },
     });
   }
 
   async getTemplateForTenant(
+    id: string,
+    tenantId: string
+  ): Promise<Template | null> {
+    return prisma.template.findFirst({
+      where: { id, tenantId, deletedAt: null },
+    });
+  }
+
+  async getTemplateForTenantIncludeDeleted(
     id: string,
     tenantId: string
   ): Promise<Template | null> {
@@ -44,16 +59,19 @@ export class TemplateService {
       templateType?: string;
       offset?: number;
       limit?: number;
+      includeDeleted?: boolean;
     }
   ): Promise<{ templates: Template[]; offset: number; limit: number }> {
     const offset = options?.offset ?? 0;
     const limit = options?.limit ?? 10;
+    const includeDeleted = options?.includeDeleted ?? false;
 
     const templates = await prisma.template.findMany({
       where: {
         tenantId,
         ...(options?.isActive !== undefined && { isActive: options.isActive }),
         ...(options?.templateType && { template: options.templateType }),
+        ...(!includeDeleted && { deletedAt: null }),
       },
       orderBy: { createdAt: "desc" },
       skip: offset,
@@ -120,8 +138,23 @@ export class TemplateService {
       return false;
     }
 
-    await prisma.template.delete({
+    await prisma.template.update({
       where: { id },
+      data: { deletedAt: new Date() },
+    });
+
+    return true;
+  }
+
+  async restoreTemplate(id: string, tenantId: string): Promise<boolean> {
+    const existing = await this.getTemplateForTenantIncludeDeleted(id, tenantId);
+    if (!existing || !existing.deletedAt) {
+      return false;
+    }
+
+    await prisma.template.update({
+      where: { id },
+      data: { deletedAt: null },
     });
 
     return true;

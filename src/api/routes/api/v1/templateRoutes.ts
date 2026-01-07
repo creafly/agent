@@ -230,6 +230,7 @@ export async function templateRoutes(app: FastifyInstance) {
 						templateType: { type: "string" },
 						offset: { type: "integer", minimum: 0 },
 						limit: { type: "integer", minimum: 1, maximum: 100 },
+						includeDeleted: { type: "boolean" },
 					},
 				},
 				response: {
@@ -241,11 +242,12 @@ export async function templateRoutes(app: FastifyInstance) {
 		},
 		async (req, reply) => {
 			const { tenantId } = req.params as { tenantId: string };
-			const { isActive, templateType, offset, limit } = req.query as {
+			const { isActive, templateType, offset, limit, includeDeleted } = req.query as {
 				isActive?: boolean;
 				templateType?: string;
 				offset?: number;
 				limit?: number;
+				includeDeleted?: boolean;
 			};
 
 			if (!tenantId) {
@@ -253,13 +255,14 @@ export async function templateRoutes(app: FastifyInstance) {
 				return { error: "Missing tenantId" };
 			}
 
-			logger.info({ tenantId, isActive, templateType, offset, limit }, "Listing templates");
+			logger.info({ tenantId, isActive, templateType, offset, limit, includeDeleted }, "Listing templates");
 
 			const result = await templateService.listTemplatesForTenant(tenantId, {
 				isActive,
 				templateType,
 				offset,
 				limit,
+				includeDeleted,
 			});
 
 			return {
@@ -268,6 +271,7 @@ export async function templateRoutes(app: FastifyInstance) {
 					blocks: normalizeBlocks(t.blocks),
 					createdAt: t.createdAt.toISOString(),
 					updatedAt: t.updatedAt.toISOString(),
+					deletedAt: t.deletedAt?.toISOString() ?? null,
 				})),
 				offset: result.offset,
 				limit: result.limit,
@@ -500,6 +504,44 @@ export async function templateRoutes(app: FastifyInstance) {
 			}
 
 			return { message: "Template deleted" };
+		},
+	);
+
+	app.post(
+		"/templates/:tenantId/:id/restore",
+		{
+			schema: {
+				tags: ["templates"],
+				summary: "Restore template",
+				description: "Restores a soft-deleted template",
+				params: {
+					type: "object",
+					properties: {
+						tenantId: { type: "string" },
+						id: { type: "string" },
+					},
+					required: ["tenantId", "id"],
+				},
+				response: {
+					200: { type: "object", properties: { message: { type: "string" } } },
+					404: errorResponseSchema,
+				},
+			},
+			preHandler: [createAuthHook(), createTenantValidatorHook()],
+		},
+		async (req, reply) => {
+			const { tenantId, id } = req.params as { tenantId: string; id: string };
+
+			logger.info({ tenantId, id }, "Restoring template");
+
+			const restored = await templateService.restoreTemplate(id, tenantId);
+
+			if (!restored) {
+				reply.status(404);
+				return { error: "Template not found or not deleted" };
+			}
+
+			return { message: "Template restored" };
 		},
 	);
 
