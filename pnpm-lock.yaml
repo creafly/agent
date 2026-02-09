@@ -21,8 +21,8 @@ importers:
         specifier: ^5.2.5
         version: 5.2.5
       '@google-cloud/aiplatform':
-        specifier: ^6.1.0
-        version: 6.1.0
+        specifier: ^6.4.0
+        version: 6.4.0
       '@langchain/core':
         specifier: ^1.1.19
         version: 1.1.19(@opentelemetry/api@1.9.0)(@opentelemetry/exporter-trace-otlp-proto@0.211.0(@opentelemetry/api@1.9.0))(@opentelemetry/sdk-trace-base@2.5.0(@opentelemetry/api@1.9.0))(openai@6.17.0(ws@8.18.3)(zod@4.3.6))
@@ -677,8 +677,8 @@ packages:
   '@fastify/swagger@9.6.1':
     resolution: {integrity: sha512-fKlpJqFMWoi4H3EdUkDaMteEYRCfQMEkK0HJJ0eaf4aRlKd8cbq0pVkOfXDXmtvMTXYcnx3E+l023eFDBsA1HA==}
 
-  '@google-cloud/aiplatform@6.1.0':
-    resolution: {integrity: sha512-EgQ1BU97GAHEkXtBE3iyFWPyHdofULqbqE0672DbCQuInHpQJ5BSpwtOjALOrtvYrTH4m13RtFBrox//1VRV7A==}
+  '@google-cloud/aiplatform@6.4.0':
+    resolution: {integrity: sha512-lNcYOnHfzedewgjTRxQs2/mLk+TYcq4qhdDx+0jG/h0dgQvXCQvnxofOUhpoyTunk2SawlwRZqQOxHHVVENhCA==}
     engines: {node: '>=18'}
 
   '@grpc/grpc-js@1.14.3':
@@ -4938,7 +4938,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@google-cloud/aiplatform@6.1.0':
+  '@google-cloud/aiplatform@6.4.0':
     dependencies:
       google-gax: 5.0.6
     transitivePeerDependencies:
